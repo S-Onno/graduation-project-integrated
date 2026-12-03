@@ -9,6 +9,7 @@
  *     選択中に地面をタップ: そこへ歩き、着いたら選択を解除
  *     何も選ばずに地面をタップ: 全員が集まり、最後の1匹が着いて約5秒後に歩き出す
  * - 演出: タップのキラキラと目印、木漏れ日、成長したときの光の柱
+ * - 水の中(エリアの waterArea)では、swim のスプライトがある動物(ワニ)は潜って泳ぐ
  * - 選択や移動の状態はこのクラスの中だけで持ち、React の再描画を起こさない
  *   (タップへの反応を速く保つため)。React からは init()、destroy()、playGrowth() を呼ぶ
  * ============================================================ */
@@ -30,6 +31,7 @@ import type { FederatedPointerEvent, FrameObject } from 'pixi.js'
 import {
   gatherOffset,
   getVisibleArea,
+  isInsidePolygon,
   isInVisibleArea,
   lastReachablePoint,
   pickStandingPoint,
@@ -149,6 +151,9 @@ interface Walker {
   body: AnimatedSprite | Text
   walkAnim: SpriteAnim | null // 歩くときのコマ(スプライトがない動物は null)
   idleAnim: SpriteAnim | null // 止まっているときのコマ(なければ、歩くコマの最初で止まる)
+  swimAnim: SpriteAnim | null // 水の中にいる間のコマ(なければ、水の中でも歩くコマ)
+  inWater: boolean // いま水の中にいて、泳ぐコマを出している
+  shadow: Graphics // 足元の影(泳いでいる間は消す)
   shownAnim: SpriteAnim | null // いま表示しているコマの組
   ring: Graphics
   label: Container
@@ -180,6 +185,7 @@ export interface ZooPixiStats {
 export class ZooPixiScene {
   private readonly app = new Application()
   private readonly walkArea: WalkPoint[]
+  private readonly waterArea: WalkPoint[] | null // 水の中の範囲(なければ、どこも陸)
   private readonly walkers: Walker[] = []
   private readonly sparkles: ParticleState[] = []
   private readonly glows: ParticleState[] = []
@@ -209,6 +215,7 @@ export class ZooPixiScene {
     private readonly onStats?: (stats: ZooPixiStats) => void,
   ) {
     this.walkArea = def.walkArea ?? DEFAULT_WALK_AREA
+    this.waterArea = def.waterArea ?? null
   }
 
   async init(): Promise<void> {
@@ -420,11 +427,17 @@ export class ZooPixiScene {
 
       // 読み込めないファイルは null にして、絵文字や「歩くコマで止まる」に切り替える
       const sprite = animal.zooSprite
-      const [walkAnim, idleAnim] = await Promise.all([
+      const [walkAnim, idleAnim, swimAnim] = await Promise.all([
         sprite ? loadAnimalAnim(sprite.walk, size).catch(() => null) : null,
         sprite?.idle ? loadAnimalAnim(sprite.idle, size).catch(() => null) : null,
+        sprite?.swim && this.waterArea ? loadAnimalAnim(sprite.swim, size).catch(() => null) : null,
       ])
       if (this.destroyed) return
+      // 泳ぐコマは、歩くコマと同じ横幅で表示する
+      // (泳ぐ絵は体が水に沈んで背が低いので、面積でそろえると大きくなりすぎる)
+      if (walkAnim && swimAnim) {
+        swimAnim.scale = (walkAnim.frames[0].texture.frame.width * walkAnim.scale) / swimAnim.frames[0].texture.frame.width
+      }
 
       if (walkAnim) {
         const animated = new AnimatedSprite(walkAnim.frames)
@@ -473,6 +486,9 @@ export class ZooPixiScene {
         body,
         walkAnim,
         idleAnim,
+        swimAnim: walkAnim ? swimAnim : null,
+        inWater: false,
+        shadow,
         shownAnim: null,
         ring,
         label,
@@ -506,19 +522,32 @@ export class ZooPixiScene {
     this.placeWalkers(now)
   }
 
-  // 歩くコマ / 止まっているコマに切り替える(左右の向きはそのまま)
+  // 歩くコマ / 止まっているコマ / 泳ぐコマに切り替える(左右の向きはそのまま)
   private showAnim(walker: Walker, moving: boolean) {
     const body = walker.body
     if (!(body instanceof AnimatedSprite) || !walker.walkAnim) return
-    const anim = moving ? walker.walkAnim : (walker.idleAnim ?? walker.walkAnim)
+    const swimming = walker.inWater && walker.swimAnim !== null
+    const anim = swimming ? walker.swimAnim! : moving ? walker.walkAnim : (walker.idleAnim ?? walker.walkAnim)
     if (walker.shownAnim !== anim) {
       body.textures = anim.frames
       walker.shownAnim = anim
     }
     const flip = body.scale.x < 0 ? -1 : 1
     body.scale.set(anim.scale * flip, anim.scale)
-    if (moving || walker.idleAnim) body.play()
-    else body.gotoAndStop(0)
+    // 泳いでいる間は、止まっていても水の中でゆらゆらさせる
+    if (moving || swimming || walker.idleAnim) {
+      if (!body.playing) body.play()
+    } else body.gotoAndStop(0)
+  }
+
+  // 水に入った・水から出たら、泳ぐコマと歩くコマを切り替える
+  private updateWater(walker: Walker) {
+    if (!this.waterArea || !walker.swimAnim) return
+    const inWater = isInsidePolygon(walker.pos, this.waterArea)
+    if (inWater === walker.inWater) return
+    walker.inWater = inWater
+    walker.shadow.visible = !inWater
+    this.showAnim(walker, walker.moving)
   }
 
   // 名前の札(HTML 版と同じ、暗い背景に明るい文字)
@@ -701,6 +730,7 @@ export class ZooPixiScene {
   private placeWalkers(now: number) {
     const pulse = 0.65 + 0.35 * Math.sin((now / RING_PULSE_MS) * Math.PI * 2)
     for (const walker of this.walkers) {
+      this.updateWater(walker)
       const { x, y } = this.toScreen(walker.pos)
       walker.root.position.set(x, y)
       walker.root.zIndex = y

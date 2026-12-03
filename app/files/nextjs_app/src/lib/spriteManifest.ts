@@ -6,6 +6,8 @@ import type { Stage } from '@/lib/zooAreas'
 export const SPRITE_MANIFEST: Record<string, Partial<Record<Stage, readonly string[]>>> = {
   'crocodile': { BABY: ['swim', 'walk'], CHILD: ['swim', 'walk'], ADULT: ['swim', 'walk'] },
   'elephant': { BABY: ['walk'], CHILD: ['walk'], ADULT: ['walk'] },
-  'giraffe': { BABY: ['walk'] },
+  'giraffe': { BABY: ['walk'], CHILD: ['walk'], ADULT: ['walk'] },
+  'gorilla': { BABY: ['walk'], CHILD: ['walk'], ADULT: ['walk'] },
   'lion': { BABY: ['walk'], CHILD: ['walk'], ADULT: ['walk'] },
+  'parrot': { BABY: ['flap', 'walk'], CHILD: ['fly', 'walk'], ADULT: ['walk'] },
 }

@@ -4,8 +4,19 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import type { CSSProperties } from 'react'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
-import { AREA_ORDER, FIRST_AREA, SPECIES_PER_AREA, countAdultSpecies, findAnimalDef, findAreaDef } from '@/lib/zooAreas'
+import {
+  AREA_ORDER,
+  FIRST_AREA,
+  SPECIES_PER_AREA,
+  TRAINING_GROUND_Y,
+  countAdultSpecies,
+  findAnimalDef,
+  findAreaDef,
+} from '@/lib/zooAreas'
 import type { AreaType, Stage } from '@/lib/zooAreas'
+import type { SpriteSheet } from '@/lib/spriteSheet'
+import { isInsidePolygon } from '@/lib/zooWalk'
+import type { ImageSize, WalkPoint } from '@/lib/zooWalk'
 import { frameStyle, spriteWidth, useSpriteSheet } from '@/components/zoo/useSpriteSheet'
 
 /* ============================================================
@@ -17,6 +28,7 @@ import { frameStyle, spriteWidth, useSpriteSheet } from '@/components/zoo/useSpr
  * - 成長のルールは src/lib/game.ts の calcStage と同じ
  *   (1〜3タスク: 赤ちゃん / 4〜8タスク: 子供 / 9タスク: 大人)。
  * - 動物は、エリアの地面の上をスプライト(歩くアニメーション)で歩き回る。
+ *   水の中(エリアの waterArea)では、swim のスプライトがある動物(ワニ)は潜って泳ぐ。
  *   スプライトは src/lib/zooAreas.ts の sprites に、成長段階ごとに登録する。
  *   ない動物・段階は、絵文字で歩く。
  * - 地面の上に、ゲームの画面のように情報(HUD)を重ねる。
@@ -74,6 +86,14 @@ const WALK_SPEED = 9 // 歩く速さ(1秒あたり、舞台の横幅の何%か)
 const WALK_MIN_X = 18 // 歩ける範囲(舞台の横幅に対する%)
 const WALK_MAX_X = 82
 
+// 特別な動き(src/lib/zooAreas.ts の SPECIAL_ACTIONS)の設定
+const FLY_SPEED = 22 // 飛ぶ速さ(1秒あたり、舞台の横幅の何%か)
+const FLY_HEIGHT = 14 // 飛ぶときに、いちばん高く浮く高さ(舞台の横幅の%)
+const FLY_MIN_DISTANCE = 25 // これより遠くへ行くときだけ飛ぶ(舞台の横幅の%)
+const FLY_CHANCE = 0.5 // 遠くへ行くときに、飛ぶ確率
+const REST_TRICK_CHANCE = 0.6 // 立ち止まったときに、その場の動き(羽ばたくなど)を見せる確率
+const REST_TRICK_LOOPS = 2 // その場の動きを、何周見せるか
+
 // ===== 補助の関数 =====
 function spriteOf(name: string, stage: Stage) {
   return findAnimalDef(name)?.sprites?.[stage]
@@ -129,40 +149,81 @@ function findChange(
 }
 
 // ===== 地面を歩き回る動物 =====
+// 動きは4種類
+//   walk : 歩く
+//   fly  : 飛ぶ(move の特別な動き。遠くへ行くときに、ときどき歩く代わりに使う。地面から浮き上がる)
+//   rest : 立ち止まって、その場で特別な動きを見せる(rest の特別な動き。例: 羽ばたく)
+//   still: 立ち止まる(idle のコマ。なければ、歩くコマの最初で止まる)
+// 水の中(エリアの waterArea)にいる間は、どの動きでも swim のコマ(潜って泳ぐ)を出す
+// 特別な動きは src/lib/zooAreas.ts の SPECIAL_ACTIONS で決める。ファイルがない動物は歩くだけ
+type WalkerMode = 'walk' | 'fly' | 'rest' | 'still'
+
+// 1周分(全部のコマ)を再生する時間(ミリ秒)
+function loopMs(sheet: SpriteSheet): number {
+  return sheet.frames.reduce((total, f) => total + f.duration, 0)
+}
+
 function AnimalWalker({
   name,
   stage,
   hopKey,
   celebration,
+  groundY,
+  water,
 }: {
   name: string
   stage: Stage
   hopKey: number // 増えると、ぴょんと跳ねて「+1」を出す
   celebration: CelebrationKind | null // 演出中は立ち止まり、光の柱を出す
+  groundY: number // 足元の高さ(舞台の上から%)
+  water?: { area: WalkPoint[]; size: ImageSize } // 水の中の範囲(壁紙に対する%)と、壁紙の大きさ
 }) {
   const sprite = spriteOf(name, stage)
+  const restSpecial = sprite?.specials?.find((s) => s.motion === 'rest')
+  const moveSpecial = sprite?.specials?.find((s) => s.motion === 'move')
+
   const sheetState = useSpriteSheet(sprite?.walk)
   const idleState = useSpriteSheet(sprite?.idle)
+  const restState = useSpriteSheet(restSpecial?.json)
+  const flyState = useSpriteSheet(moveSpecial?.json)
+  const swimState = useSpriteSheet(water ? sprite?.swim : undefined)
   const sheet = sheetState.status === 'ready' ? sheetState.sheet : null
   const idleSheet = idleState.status === 'ready' ? idleState.sheet : null // なければ、歩くコマの最初で止まる
+  // 特別な動きは、歩くスプライトがあるときだけ使う(絵文字の動物は歩くだけ)
+  const restSheet = sheet && restState.status === 'ready' ? restState.sheet : null
+  const flySheet = sheet && flyState.status === 'ready' ? flyState.sheet : null
+  const swimSheet = sheet && swimState.status === 'ready' ? swimState.sheet : null
   const size = spriteSize(name, stage)
 
   const posRef = useRef<HTMLDivElement>(null) // 横の位置を動かす箱
-  const flipRef = useRef<HTMLDivElement>(null) // 向きを変える箱
+  const flipRef = useRef<HTMLDivElement>(null) // 向きを変える・浮き上がる箱
   const frameRef = useRef<HTMLDivElement>(null) // スプライトの1コマを表示する箱
-  const movingRef = useRef(false)
+  const shadowRef = useRef<HTMLDivElement>(null) // 足元の影(飛ぶと小さく・薄くなる)
+  const modeRef = useRef<WalkerMode>('still')
+  const inWaterRef = useRef(false) // いま水の中にいて、泳ぐコマを出している
+  const placeRef = useRef({ groundY, water }) // 歩く処理から見る、足元の高さと水の範囲
   const frozenRef = useRef(false)
-  const facingRef = useRef<1 | -1>(-1) // 絵の向き。絵文字はふつう左向き
+  // 歩く処理(requestAnimationFrame)から見る、読み込み済みのスプライト
+  const sheetsRef = useRef<{
+    walk: SpriteSheet | null
+    rest: SpriteSheet | null
+    fly: SpriteSheet | null
+    swim: SpriteSheet | null
+  }>({ walk: null, rest: null, fly: null, swim: null })
 
   useEffect(() => {
     frozenRef.current = celebration !== null
   }, [celebration])
 
   useEffect(() => {
-    facingRef.current = sheet ? sheet.facing : -1
-  }, [sheet])
+    sheetsRef.current = { walk: sheet, rest: restSheet, fly: flySheet, swim: swimSheet }
+  }, [sheet, restSheet, flySheet, swimSheet])
 
-  // 歩く(位置と向きは、再描画せずに直接書き換える)
+  useEffect(() => {
+    placeRef.current = { groundY, water }
+  }, [groundY, water])
+
+  // 歩く・飛ぶ(位置と向きは、再描画せずに直接書き換える)
   // 跳ねるときに中の箱が作り直されるので、ref は毎回読み直す
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -172,36 +233,101 @@ function AnimalWalker({
     let dir: 1 | -1 = 1
     let last = performance.now()
     let pauseUntil = last + 900
+    let trickUntil = 0 // この時間まで、立ち止まって特別な動きを見せる
+    let flying = false // 今の目的地へは、飛んで行く
+    let flyFrom = 50 // 飛び始めた位置
+    let lift = 0 // 今の浮き上がりの高さ(cqw)
     let frame = 0
+
     const pickTarget = () => {
       target = WALK_MIN_X + Math.random() * (WALK_MAX_X - WALK_MIN_X)
+      flyFrom = x
+      flying =
+        sheetsRef.current.fly !== null &&
+        Math.abs(target - x) >= FLY_MIN_DISTANCE &&
+        Math.random() < FLY_CHANCE
     }
     pickTarget()
 
     const tick = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.1)
       last = now
-      let moving = false
-      if (!reduceMotion && !frozenRef.current && now >= pauseUntil) {
-        const distance = target - x
-        if (Math.abs(distance) < 0.5) {
-          pauseUntil = now + 1200 + Math.random() * 2600 // 着いたら少し休む
-          pickTarget()
-        } else {
-          dir = distance > 0 ? 1 : -1
-          x += dir * Math.min(Math.abs(distance), WALK_SPEED * dt)
-          moving = true
+      let mode: WalkerMode = 'still'
+      if (!reduceMotion && !frozenRef.current) {
+        if (now >= pauseUntil) {
+          const distance = target - x
+          if (Math.abs(distance) < 0.5) {
+            // 着いたら少し休む。特別な動きがあれば、ときどきその場で見せる
+            pauseUntil = now + 1200 + Math.random() * 2600
+            const rest = sheetsRef.current.rest
+            trickUntil = rest && Math.random() < REST_TRICK_CHANCE ? now + loopMs(rest) * REST_TRICK_LOOPS : 0
+            pauseUntil = Math.max(pauseUntil, trickUntil + 400)
+            pickTarget()
+          } else {
+            dir = distance > 0 ? 1 : -1
+            const speed = flying ? FLY_SPEED : WALK_SPEED
+            x += dir * Math.min(Math.abs(distance), speed * dt)
+            mode = flying ? 'fly' : 'walk'
+          }
+        } else if (now < trickUntil) {
+          mode = 'rest'
         }
       }
+
+      // 飛んでいる間は、山なりに浮き上がる(飛び始めと着く前は低く、真ん中で高く)
+      let liftGoal = 0
+      if (mode === 'fly') {
+        const total = Math.abs(target - flyFrom)
+        const progress = total > 0 ? Math.min(Math.abs(x - flyFrom) / total, 1) : 1
+        liftGoal = FLY_HEIGHT * Math.sin(Math.PI * progress)
+      }
+      lift += (liftGoal - lift) * Math.min(1, dt * 8)
+      if (lift < 0.01) lift = 0
+
       const posEl = posRef.current
+      const { walk, rest, fly, swim } = sheetsRef.current
+
+      // 足元が水の中かどうか(舞台の位置を、壁紙に対する%に直して調べる)
+      // 壁紙は「cover・下ぞろえ」で表示しているので、それに合わせて計算する
+      let inWater = false
+      const { water: waterDef, groundY: footY } = placeRef.current
+      const sceneEl = posEl?.parentElement
+      if (waterDef && swim && sceneEl && sceneEl.clientWidth > 0) {
+        const sceneW = sceneEl.clientWidth
+        const sceneH = sceneEl.clientHeight
+        const imageScale = Math.max(sceneW / waterDef.size.w, sceneH / waterDef.size.h)
+        const shownW = waterDef.size.w * imageScale
+        const shownH = waterDef.size.h * imageScale
+        const foot = {
+          x: (((x / 100) * sceneW - (sceneW - shownW) / 2) / shownW) * 100,
+          y: (((footY / 100) * sceneH - (sceneH - shownH)) / shownH) * 100,
+        }
+        inWater = isInsidePolygon(foot, waterDef.area)
+      }
+      inWaterRef.current = inWater
+
+      // 今の動きで表示するスプライトの向き(絵文字はふつう左向き)
+      const shown = (inWater && swim) || (mode === 'fly' && fly) || (mode === 'rest' && rest) || walk
+      const facing = shown ? shown.facing : -1
+
       const flipEl = flipRef.current
+      const shadowEl = shadowRef.current
       if (posEl) {
-        posEl.classList.toggle('walking', moving)
+        posEl.classList.toggle('walking', mode === 'walk' || mode === 'fly')
         posEl.style.left = `${x}%`
       }
-      movingRef.current = moving
-      // 進む向きと、絵の向きが同じなら、そのまま。逆なら左右反転する
-      if (flipEl) flipEl.style.transform = `scaleX(${dir === facingRef.current ? 1 : -1})`
+      modeRef.current = mode
+      if (flipEl) {
+        // 進む向きと、絵の向きが同じなら、そのまま。逆なら左右反転する
+        flipEl.style.transform = `scaleX(${dir === facing ? 1 : -1})`
+        flipEl.style.translate = lift > 0 ? `0 ${-lift}cqw` : ''
+      }
+      if (shadowEl) {
+        const away = lift / FLY_HEIGHT // 0(地面)〜1(いちばん高い)
+        shadowEl.style.scale = away > 0 ? String(1 - away * 0.45) : ''
+        // 泳いでいる間は、影を消す(水の波紋は絵に入っている)
+        shadowEl.style.opacity = inWater ? '0' : away > 0 ? String(1 - away * 0.5) : ''
+      }
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
@@ -209,32 +335,43 @@ function AnimalWalker({
   }, [])
 
   // スプライトのコマを進める
-  // 歩いている間は歩くコマ。止まっている間は idle のコマ(なければ、歩くコマの最初で止める)
+  // 歩く・飛ぶ・特別な動きの間は、そのコマを進める。
+  // 止まっている間は idle のコマ(なければ、歩くコマの最初で止める)
+  // 水の中では、止まっていても泳ぐコマを進める(水の中でゆらゆらさせる)
+  // 泳ぐコマは、歩くコマと同じ横幅で表示する(泳ぐ絵は背が低いので、面積でそろえると大きくなりすぎる)
   useEffect(() => {
     if (!sheet) return
     let current = sheet
     let index = 0
     let timer = 0
     const step = () => {
-      const moving = movingRef.current
-      const next = !moving && idleSheet ? idleSheet : sheet
+      const mode = modeRef.current
+      const swimming = inWaterRef.current && swimSheet !== null
+      const next =
+        (swimming && swimSheet) ||
+        (mode === 'fly' && flySheet) ||
+        (mode === 'rest' && restSheet) ||
+        (mode === 'still' && idleSheet) ||
+        sheet
+      const animate = swimming || mode !== 'still' || idleSheet !== null
       if (next !== current) {
         current = next
         index = 0
       } else {
-        index = moving || idleSheet ? (index + 1) % current.frames.length : 0
+        index = animate ? (index + 1) % current.frames.length : 0
       }
       const f = current.frames[index]
       const el = frameRef.current
-      if (el) Object.assign(el.style, frameStyle(current, f, spriteWidth(current, size)))
+      const width = current === swimSheet ? spriteWidth(sheet, size) : spriteWidth(current, size)
+      if (el) Object.assign(el.style, frameStyle(current, f, width))
       timer = window.setTimeout(step, f.duration)
     }
     step()
     return () => window.clearTimeout(timer)
-  }, [sheet, idleSheet, size])
+  }, [sheet, idleSheet, restSheet, flySheet, swimSheet, size])
 
   return (
-    <div ref={posRef} className="ik-walker">
+    <div ref={posRef} className="ik-walker" style={{ bottom: `${100 - groundY}%` }}>
       {celebration && <div className={`ik-pillar ik-pillar-${celebration}`} aria-hidden="true" />}
 
       {/* key が変わると、跳ねるアニメーションと「+1」をもう一度再生する */}
@@ -267,7 +404,7 @@ function AnimalWalker({
           )}
         </div>
       </div>
-      <div className="ik-shadow" style={{ width: `${size * 0.8}cqw` }} />
+      <div ref={shadowRef} className="ik-shadow" style={{ width: `${size * 0.8}cqw` }} />
 
       {celebration && (
         <>
@@ -405,6 +542,10 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
   }
 
   const sceneArea: AreaType = growing ? growing.animal.area_type : currentArea
+  const sceneDef = findAreaDef(sceneArea)
+  // 水の中の範囲(壁紙の大きさが分かるエリアだけ)
+  const sceneWater =
+    sceneDef?.waterArea && sceneDef.wallpaperSize ? { area: sceneDef.waterArea, size: sceneDef.wallpaperSize } : undefined
   const count = growing ? Math.min(growing.task_count, ADULT_AT) : 0
   const nextGoal = count < CHILD_AT ? CHILD_AT : ADULT_AT
   const nextGoalLabel = count < CHILD_AT ? '子供' : '大人'
@@ -432,6 +573,8 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
             stage={growing.stage}
             hopKey={hopKey}
             celebration={celebration?.kind ?? null}
+            groundY={sceneDef?.trainingGroundY ?? TRAINING_GROUND_Y}
+            water={sceneWater}
           />
         )}
 
@@ -665,7 +808,7 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
         .ik-walker {
           position: absolute;
           left: 50%;
-          bottom: 30%; /* 足元の高さ(下の成長ゲージの上) */
+          bottom: 30%; /* 足元の高さ。エリアごとの高さ(trainingGroundY)を style で上書きする */
           display: flex;
           flex-direction: column;
           align-items: center;

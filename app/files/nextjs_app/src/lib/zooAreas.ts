@@ -10,10 +10,31 @@ import { SPRITE_MANIFEST } from '@/lib/spriteManifest'
 export type AreaType = 'JUNGLE' | 'SAVANNA' | 'SNOW' | 'WATER'
 export type Stage = 'BABY' | 'CHILD' | 'ADULT'
 
+// 歩く・止まる以外の、特別な動きの使い方
+//   rest: 立ち止まっているときに、ときどきその場で見せる動き(例: 羽ばたく)
+//   move: 遠くへ移動するときに、ときどき歩く代わりに使う動き(例: 飛ぶ。地面から浮き上がる)
+export type SpecialMotion = 'rest' | 'move'
+
+// スプライトのファイル名の「動作」の部分 → 使い方。
+// ここにある動作のファイル(例: parrot/baby-flap.png)を置くと、自動で使われる
+// (swim はここには入れない。水の中(エリアの waterArea)にいる間だけ使う)
+export const SPECIAL_ACTIONS: Record<string, SpecialMotion> = {
+  flap: 'rest',
+  fly: 'move',
+}
+
+export interface SpecialSprite {
+  action: string // ファイル名の動作の部分(flap, fly など)
+  json: string // JSON のパス
+  motion: SpecialMotion
+}
+
 // 成長段階1つ分のスプライト(JSON のパス。PNG は JSON の "image" の名前で、同じフォルダから読む)
 export interface SpriteDef {
   walk: string // 歩くアニメーション
   idle?: string // 止まっているときのアニメーション。なければ walk の最初のコマで止まる
+  specials?: SpecialSprite[] // 特別な動き(SPECIAL_ACTIONS にある動作のファイルがあるときだけ)
+  swim?: string // 水の中(エリアの waterArea)にいる間のアニメーション(潜って泳ぐ)。なければ walk のまま
 }
 
 export interface AnimalDef {
@@ -33,6 +54,8 @@ export interface AreaDef {
   wallpaper?: string // 壁紙の画像。なければ fallback の色を使う
   wallpaperSize?: ImageSize // 壁紙の画像の大きさ(px)。wallpaper を指定するときは必須
   walkArea?: WalkPoint[] // 動物の足元が歩ける範囲(壁紙に対する%)。なければ DEFAULT_WALK_AREA
+  waterArea?: WalkPoint[] // 水の中の範囲(壁紙に対する%)。swim のスプライトがある動物は、ここで泳ぐ
+  trainingGroundY?: number // 育成パネルで、足元を置く高さ(壁紙の上から%)。なければ TRAINING_GROUND_Y
   fallback: string // 壁紙がないエリア用の背景(CSSのグラデーション)
   sunbeams?: boolean // PixiJS 版で、木漏れ日の演出を出す
   animals: AnimalDef[]
@@ -83,9 +106,14 @@ function spritesFor(slug: string): Partial<Record<Stage, SpriteDef>> {
   for (const stage of ['BABY', 'CHILD', 'ADULT'] as const) {
     const actions = SPRITE_MANIFEST[slug]?.[stage] ?? []
     if (!actions.includes('walk')) continue
+    const specials = actions
+      .filter((action) => action in SPECIAL_ACTIONS)
+      .map((action) => ({ action, json: spritePath(slug, stage, action), motion: SPECIAL_ACTIONS[action] }))
     sprites[stage] = {
       walk: spritePath(slug, stage, 'walk'),
       idle: actions.includes('idle') ? spritePath(slug, stage, 'idle') : undefined,
+      specials: specials.length > 0 ? specials : undefined,
+      swim: actions.includes('swim') ? spritePath(slug, stage, 'swim') : undefined,
     }
   }
   return sprites
@@ -95,6 +123,10 @@ function spritesFor(slug: string): Partial<Record<Stage, SpriteDef>> {
 function animal(name: string, emoji: string, slug: string, options: { scale?: number } = {}): AnimalDef {
   return { name, emoji, slug, scale: options.scale, sprites: spritesFor(slug) }
 }
+
+// 育成パネルで、足元を置く高さの標準(壁紙の上から%)。
+// 育成パネルは壁紙の真ん中を正方形に切り取って表示するので、この高さの横の線の上を歩く
+export const TRAINING_GROUND_Y = 70
 
 // walkArea がないエリアで歩き回れる範囲(画面に対する%)
 export const DEFAULT_WALK_AREA: WalkPoint[] = [
@@ -148,6 +180,30 @@ export const AREA_DEFS: AreaDef[] = [
     name: 'ジャングル',
     emoji: '🌿',
     unlockHint: 'サバンナの3種を大人まで育てると開園',
+    wallpaper: '/assets/areas/jungle/background.png',
+    wallpaperSize: { w: 1376, h: 768 },
+    trainingGroundY: 60, // 育成パネルでは、岩と川より上の広場を歩く
+    // 木・岩・川を避けて、真ん中の広場を囲む(左上から時計回り)
+    walkArea: [
+      { x: 10, y: 42 },
+      { x: 22, y: 36 },
+      { x: 35, y: 33 },
+      { x: 50, y: 34 },
+      { x: 56, y: 37 },
+      { x: 66, y: 37 },
+      { x: 75, y: 37 },
+      { x: 85, y: 40 },
+      { x: 89, y: 45 },
+      { x: 88, y: 54 },
+      { x: 80, y: 60 },
+      { x: 70, y: 67 },
+      { x: 60, y: 72 },
+      { x: 45, y: 73 },
+      { x: 33, y: 72 },
+      { x: 25, y: 67 },
+      { x: 13, y: 64 },
+      { x: 10, y: 55 },
+    ],
     fallback: 'linear-gradient(#86d0a8 0%, #86d0a8 18%, #3f9b4a 18%, #2b6e34 100%)',
     animals: [
       animal('ゴリラ', '🦍', 'gorilla'),
@@ -160,6 +216,30 @@ export const AREA_DEFS: AreaDef[] = [
     name: '雪',
     emoji: '❄️',
     unlockHint: 'ジャングルの3種を大人まで育てると開園',
+    wallpaper: '/assets/areas/snow/background.png',
+    wallpaperSize: { w: 1376, h: 768 },
+    trainingGroundY: 58, // 育成パネルでは、氷の島の上を歩く
+    // 真ん中の氷の島の上だけを歩く(左上から時計回り)
+    walkArea: [
+      { x: 16, y: 40 },
+      { x: 22, y: 33 },
+      { x: 30, y: 27 },
+      { x: 40, y: 24 },
+      { x: 55, y: 23 },
+      { x: 65, y: 24 },
+      { x: 75, y: 27 },
+      { x: 83, y: 31 },
+      { x: 86, y: 38 },
+      { x: 86, y: 48 },
+      { x: 82, y: 58 },
+      { x: 74, y: 66 },
+      { x: 64, y: 71 },
+      { x: 52, y: 73 },
+      { x: 40, y: 71 },
+      { x: 30, y: 67 },
+      { x: 22, y: 60 },
+      { x: 17, y: 52 },
+    ],
     fallback: 'linear-gradient(#bfe3ff 0%, #bfe3ff 20%, #eaf4ff 20%, #cfe3f5 100%)',
     animals: [
       animal('シロクマ', '🐻‍❄️', 'polar-bear'),
@@ -172,10 +252,61 @@ export const AREA_DEFS: AreaDef[] = [
     name: '水',
     emoji: '🌊',
     unlockHint: '雪の3種を大人まで育てると開園',
+    wallpaper: '/assets/areas/water/background.png',
+    wallpaperSize: { w: 1376, h: 768 },
+    // 池の水の部分(水際より少し内側。左上から時計回り)
+    waterArea: [
+      { x: 28, y: 41 },
+      { x: 31, y: 36 },
+      { x: 37, y: 33 },
+      { x: 45, y: 32 },
+      { x: 52, y: 30 },
+      { x: 58, y: 29 },
+      { x: 65, y: 30 },
+      { x: 71, y: 33 },
+      { x: 74, y: 38 },
+      { x: 76, y: 45 },
+      { x: 75, y: 53 },
+      { x: 71, y: 60 },
+      { x: 65, y: 66 },
+      { x: 57, y: 72 },
+      { x: 50, y: 75 },
+      { x: 42, y: 77 },
+      { x: 36, y: 74 },
+      { x: 31, y: 68 },
+      { x: 28, y: 62 },
+      { x: 29, y: 56 },
+      { x: 31, y: 51 },
+      { x: 29, y: 46 },
+    ],
+    trainingGroundY: 68, // 育成パネルでは、池の中を歩く(水の動物なので、池に入れる)
+    // 周りの木を避けて囲む。水の動物なので、池の中にも入れるようにしている(左上から時計回り)
+    walkArea: [
+      { x: 12, y: 26 },
+      { x: 25, y: 22 },
+      { x: 40, y: 18 },
+      { x: 58, y: 16 },
+      { x: 72, y: 15 },
+      { x: 80, y: 22 },
+      { x: 88, y: 26 },
+      { x: 89, y: 40 },
+      { x: 88, y: 55 },
+      { x: 88, y: 70 },
+      { x: 82, y: 80 },
+      { x: 70, y: 84 },
+      { x: 55, y: 87 },
+      { x: 42, y: 85 },
+      { x: 33, y: 82 },
+      { x: 22, y: 82 },
+      { x: 12, y: 77 },
+      { x: 10, y: 62 },
+      { x: 12, y: 50 },
+      { x: 9, y: 44 },
+    ],
     fallback: 'linear-gradient(#9fd4ff 0%, #9fd4ff 18%, #4f9fe0 18%, #2f6fb0 100%)',
     animals: [
       animal('カバ', '🦛', 'hippo'),
-      animal('ワニ', '🐊', 'crocodile'), // swim のスプライトもあるが、今は walk だけ使う
+      animal('ワニ', '🐊', 'crocodile'), // 池(waterArea)の中では swim のスプライトで泳ぐ
       animal('フラミンゴ', '🦩', 'flamingo'),
     ],
   },
