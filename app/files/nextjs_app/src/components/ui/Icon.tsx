@@ -1,5 +1,5 @@
 // 画面で使う線のアイコン(絵文字の代わり)。色は文字色(currentColor)に合わせる
-export type IconName = 'list' | 'calendar' | 'matrix' | 'timer' | 'zoo' | 'search' | 'plus' | 'close'
+export type IconName = 'list' | 'calendar' | 'matrix' | 'timer' | 'zoo' | 'search' | 'plus' | 'close' | 'gear'
 
 const PATHS: Record<IconName, React.ReactNode> = {
   list: (
@@ -43,6 +43,13 @@ const PATHS: Record<IconName, React.ReactNode> = {
   ),
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
+  // 歯車(歯が 8 つ)。設定のボタンに使う
+  gear: (
+    <>
+      <path d="M19.31 9.91 L21.68 10.47 L21.68 13.53 L19.31 14.09 L18.65 15.68 L19.93 17.76 L17.76 19.93 L15.68 18.65 L14.09 19.31 L13.53 21.68 L10.47 21.68 L9.91 19.31 L8.32 18.65 L6.24 19.93 L4.07 17.76 L5.35 15.68 L4.69 14.09 L2.32 13.53 L2.32 10.47 L4.69 9.91 L5.35 8.32 L4.07 6.24 L6.24 4.07 L8.32 5.35 L9.91 4.69 L10.47 2.32 L13.53 2.32 L14.09 4.69 L15.68 5.35 L17.76 4.07 L19.93 6.24 L18.65 8.32Z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
 }
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

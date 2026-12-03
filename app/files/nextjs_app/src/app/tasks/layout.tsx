@@ -47,9 +47,11 @@ function TasksHeader() {
   )
 }
 
-// スマホの右下に出す追加ボタン
+// スマホの右下に出す追加ボタン(ポモドーロの画面では、時計の操作と重なるので出さない)
 function AddTaskFab() {
   const { openAdd } = useTasksContext()
+  const pathname = usePathname()
+  if (pathname === '/tasks/pomodoro') return null
   return (
     <button className="tl-fab" onClick={() => openAdd()} aria-label="タスクを追加">
       <Icon name="plus" size={26} />

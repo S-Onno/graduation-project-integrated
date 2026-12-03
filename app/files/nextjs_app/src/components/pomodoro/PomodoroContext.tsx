@@ -5,28 +5,35 @@ import type { ReactNode } from 'react'
 import { useSession } from 'next-auth/react'
 import {
   MODE_LABEL,
-  formatRemaining,
+  clockLabel,
+  clockMs,
+  finishStopwatch as finishStopwatchState,
+  formatMinutes,
+  formatState,
   initialState,
   loadPomodoro,
   pause as pauseState,
-  remainingAt,
   reset as resetState,
   savePomodoro,
+  setKind as setKindState,
+  setPomodoroSettings as setPomodoroSettingsState,
+  setTimerMinutes as setTimerMinutesState,
   settle,
   skip as skipState,
   start as startState,
   subscribePomodoro,
   switchMode,
 } from '@/lib/pomodoro'
-import type { PomodoroMode, PomodoroState } from '@/lib/pomodoro'
+import type { ClockKind, PomodoroMode, PomodoroSettings, PomodoroState } from '@/lib/pomodoro'
 
 /* ============================================================
- * ポモドーロの状態(アプリ全体で1つ。app/layout.tsx で囲む)
+ * ポモドーロとタイマーの状態(アプリ全体で1つ。app/layout.tsx で囲む)
  *
- * - タスク画面・動物園の画面のどこからでも、同じタイマーを見る・操作できる
+ * - ポモドーロ・ストップウォッチ・時間を決めるタイマーのうち、動かせるのは1つだけ
+ * - タスク画面・動物園の画面のどこからでも、同じ時計を見る・操作できる
  * - 時間になったら次のモードへ進め、音とブラウザの通知で知らせる
  *   (通知は、開始ボタンを押したときに許可を聞く)
- * - 動いている間は、タブのタイトルに残り時間を出す
+ * - 動いている間は、タブのタイトルに残り時間(ストップウォッチは経過時間)を出す
  * - 時間の計算と保存は src/lib/pomodoro.ts
  * ============================================================ */
 
@@ -35,11 +42,16 @@ const NOTIFY_WITHIN_MS = 60 * 1000 // 終わってからこの時間内に気づ
 
 interface PomodoroContextValue {
   state: PomodoroState
-  remainingMs: number
+  clockMs: number // 画面に出す時間(ストップウォッチは経過、ほかは残り)
+  now: number
   start: () => void // 開始・再開
   pause: () => void
   reset: () => void
-  skip: () => void
+  skip: () => void // ポモドーロだけ
+  finishStopwatch: () => void // ストップウォッチを終えて、記録に足す
+  setKind: (kind: ClockKind) => void // 止まっているときだけ切り替わる
+  setTimerMinutes: (minutes: number) => void
+  setPomodoroSettings: (settings: PomodoroSettings) => void // 動いている間に変えたら、次の回から
   setMode: (mode: PomodoroMode) => void
   setTask: (task: { id: string; title: string } | null) => void
   dismissFinished: () => void
@@ -128,8 +140,11 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     const finished = next.finished
     if (!finished || at - finished.at > NOTIFY_WITHIN_MS) return
     playChime(audioRef.current)
-    if (finished.mode === 'focus') {
-      showNotification('集中おつかれさまでした', finished.taskTitle ? `「${finished.taskTitle}」 ${MODE_LABEL[next.mode]}にしましょう` : `${MODE_LABEL[next.mode]}にしましょう`)
+    const task = finished.taskTitle ? `「${finished.taskTitle}」 ` : ''
+    if (finished.kind === 'countdown') {
+      showNotification('タイマーおわり', `${task}${formatMinutes(finished.durationMs)} 集中しました`)
+    } else if (finished.mode === 'focus') {
+      showNotification('集中おつかれさまでした', `${task}${MODE_LABEL[next.mode]}にしましょう`)
     } else {
       showNotification('休憩おわり', '次の集中を始めましょう')
     }
@@ -151,9 +166,10 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [checkFinished])
 
-  const remainingMs = remainingAt(state, now)
+  const shownMs = clockMs(state, now)
+  const shownText = formatState(state, now)
 
-  // タブのタイトルに残り時間を出す(止めたら元に戻す)
+  // タブのタイトルに時間を出す(止めたら元に戻す)
   useEffect(() => {
     if (baseTitleRef.current === null) baseTitleRef.current = document.title
     const base = baseTitleRef.current
@@ -162,12 +178,13 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
       return
     }
     const mark = state.status === 'paused' ? '⏸' : '▶'
-    document.title = `${mark} ${formatRemaining(remainingMs)} ${MODE_LABEL[state.mode]} | ${base}`
-  }, [state.status, state.mode, remainingMs])
+    document.title = `${mark} ${shownText} ${clockLabel(state)} | ${base}`
+  }, [state, shownText])
 
   const value: PomodoroContextValue = {
     state,
-    remainingMs,
+    clockMs: shownMs,
+    now,
     start: () => {
       // 音を出せるように、ボタンを押したときに準備する
       try {
@@ -193,6 +210,10 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     pause: () => update((s, at) => pauseState(s, at)),
     reset: () => update((s) => resetState(s)),
     skip: () => update((s) => skipState(s)),
+    finishStopwatch: () => update((s, at) => finishStopwatchState(s, at)),
+    setKind: (kind) => update((s) => setKindState(s, kind)),
+    setTimerMinutes: (minutes) => update((s) => setTimerMinutesState(s, minutes)),
+    setPomodoroSettings: (settings) => update((s) => setPomodoroSettingsState(s, settings)),
     setMode: (mode) => update((s) => switchMode(s, mode)),
     setTask: (task) => update((s) => ({ ...s, taskId: task?.id ?? null, taskTitle: task?.title ?? null })),
     dismissFinished: () => update((s) => (s.finished ? { ...s, finished: null } : s)),

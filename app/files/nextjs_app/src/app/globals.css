@@ -913,6 +913,68 @@ body {
 .pomo-card-title { align-self: flex-start; font-weight: 700; color: var(--zoo-text-sub); }
 
 .pomo-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; max-width: 420px; }
+.pomo-modes-2 { grid-template-columns: repeat(2, 1fr); max-width: 360px; }
+/* ポモドーロの時間の設定: カードの右上に、枠のない小さなアイコンで控えめに置く
+   (モードのボタンと見分けがつくように。押せる大きさは 44px 角) */
+.pomo-card.with-gear { position: relative; padding-top: 52px; }
+.pomo-gear-btn {
+  position: absolute; top: 4px; right: 4px;
+  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+  cursor: pointer; color: var(--zoo-text-muted); background: transparent; border: none; border-radius: 50%;
+  transition: color 0.15s, background 0.15s, transform 0.3s;
+}
+.pomo-gear-btn:hover { color: var(--zoo-text-sub); background: var(--zoo-bg-sub); transform: rotate(30deg); }
+.pomo-gear-btn:focus-visible { outline: 2px solid var(--pomo-color); outline-offset: -4px; }
+
+/* ポモドーロの設定(ポップアップ) */
+.pomo-settings { max-width: 420px; }
+.pomo-settings-row {
+  display: grid; grid-template-columns: 7.5em auto 1fr; align-items: center; gap: 10px; margin-bottom: 12px;
+}
+.pomo-settings-row .tl-label { margin-bottom: 0; font-weight: 700; color: var(--zoo-text); }
+.pomo-settings-field { display: inline-flex; align-items: center; gap: 6px; color: var(--zoo-text-sub); }
+.pomo-settings-field .tl-input { width: 84px; min-height: 44px; text-align: right; font-family: var(--font-dot); font-size: 16px; }
+.pomo-settings-field select.tl-input { text-align: left; }
+.pomo-settings-range { font-size: 12px; color: var(--zoo-text-muted); }
+.pomo-settings-actions { flex-wrap: wrap; }
+.pomo-settings-actions button { min-height: 44px; }
+.pomo-settings-default { margin-right: auto; }
+@media (max-width: 400px) {
+  .pomo-settings-row { grid-template-columns: 6.5em auto; }
+  .pomo-settings-range { grid-column: 2; margin-top: -6px; }
+}
+/* 「ストップウォッチ」が狭い画面で折り返さないように */
+.pomo-modes-2 .pomo-mode-btn { white-space: nowrap; }
+@media (max-width: 400px) { .pomo-modes-2 .pomo-mode-btn { font-size: 13px; letter-spacing: 0; } }
+.pomo-mode-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 一番上: ポモドーロとタイマーの切り替え(丸い切り替え) */
+.pomo-kinds {
+  align-self: center; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+  width: min(320px, 100%); background: var(--zoo-border); border-radius: 99px;
+}
+.pomo-kind-btn {
+  min-height: 40px; border: none; border-radius: 99px; background: transparent; cursor: pointer;
+  font-family: inherit; font-weight: 700; color: var(--zoo-text-sub);
+}
+.pomo-kind-btn.active { background: var(--cream); color: var(--zoo-text); box-shadow: 0 1px 3px rgba(61, 43, 26, 0.25); }
+.pomo-kind-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.pomo-lock-note { text-align: center; }
+
+/* 時間を決めるタイマーの時間 */
+.pomo-presets { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; max-width: 420px; }
+.pomo-preset-btn {
+  min-width: 52px; min-height: 40px; padding: 4px 8px; cursor: pointer;
+  font-family: var(--font-dot); font-size: 14px; color: var(--zoo-text-sub);
+  background: var(--zoo-bg-sub); border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+.pomo-preset-btn.active { background: var(--cream); color: var(--zoo-text); border-color: var(--pomo-color); box-shadow: 0 2px 0 var(--pomo-dark); }
+.pomo-minutes-input { display: inline-flex; align-items: center; gap: 4px; color: var(--zoo-text-sub); font-weight: 700; }
+.pomo-minutes-input input {
+  width: 68px; min-height: 40px; padding: 4px 8px; text-align: right;
+  font-family: var(--font-dot); font-size: 15px; color: var(--zoo-text);
+  background: #fff; border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
 .pomo-mode-btn {
   display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; padding: 6px 4px;
   font-family: inherit; font-weight: 700; color: var(--zoo-text-sub); cursor: pointer;
