@@ -16,6 +16,7 @@ import {
   zooAnimalDef,
 } from '@/lib/zooAreas'
 import type { AnimalDef, AreaDef, AreaType } from '@/lib/zooAreas'
+import { PomodoroMini } from '@/components/pomodoro/PomodoroMini'
 import { AnimalArt, ZukanPanel, buildZukanRecords, discoveredKeys, useZukanSeen } from '@/components/zoo/ZukanPanel'
 
 /* ============================================================
@@ -231,6 +232,9 @@ export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
         </div>
         {/* 動物と演出(壁紙の上に、透明な canvas を重ねて描く) */}
         <ZooPixiCanvas def={activeDef} animals={animalsHere} />
+
+        {/* ポモドーロが動いているときだけ、右上に残り時間を出す(押すとポモドーロの画面へ) */}
+        <PomodoroMini variant="zoo" />
 
         {/* ===== まだ動物がいないエリアの案内 ===== */}
         {animalsHere.length === 0 && (
