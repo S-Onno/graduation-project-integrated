@@ -2,7 +2,9 @@
  * 育成のルール(サーバーで使う)
  *
  * - 成長: 1〜3タスク: 赤ちゃん / 4〜8タスク: 子供 / 9タスク: 大人
- * - 新しい赤ちゃん: 開園している中で、いちばん新しいエリアから来る。
+ * - 新しい赤ちゃん: 育成パネルで選んだエリア(User.next_area_type)から来る。
+ *   選んでいない・満員のときは、空きのある開園済みのエリアのうち、いちばん新しいエリアから来る。
+ *   1エリアは MAX_ANIMALS_PER_AREA 匹まで。全エリアが満員なら来ない
  *   そのエリアで、まだ迎えたことがない種類からランダムに選ぶ(最初の3匹は種類が重ならない)
  * - 開園: エリアの全種類(3種)を大人まで育てると、次のエリアが開園する
  *
@@ -13,7 +15,7 @@
 import { AnimalStage } from '@/generated/prisma/client'
 import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from './prisma'
-import { AREA_ORDER } from './zooAreas'
+import { AREA_ORDER, countAnimalsByArea, pickBabyArea } from './zooAreas'
 import type { AreaType } from './zooAreas'
 
 type Db = Prisma.TransactionClient | typeof prisma
@@ -25,29 +27,25 @@ export function calcStage(taskCount: number): AnimalStage {
 }
 
 // 新しい赤ちゃんを迎える。迎えた動物を返す(迎えられなかったときは null)
+// どのエリアから迎えるかは pickBabyArea(src/lib/zooAreas.ts)で決める。
+// 1エリアに迎えられるのは MAX_ANIMALS_PER_AREA 匹まで。全エリアが満員なら迎えない
 export async function acquireNewAnimal(db: Db, userId: string) {
-  const unlockedAreas = await db.userArea.findMany({
-    where: { userId, is_unlocked: true },
-  })
-  if (unlockedAreas.length === 0) return null
-
-  // 開園しているエリアのうち、開園する順番(AREA_ORDER)がいちばん後のエリアから動物が来る
-  const unlockedTypes = new Set<string>(unlockedAreas.map((a) => a.area_type))
-  const latestArea = [...AREA_ORDER].reverse().find((type) => unlockedTypes.has(type))
-  if (!latestArea) return null
-  const animals = await db.animal.findMany({ where: { area_type: latestArea } })
+  const [unlockedAreas, user, ownedAll] = await Promise.all([
+    db.userArea.findMany({ where: { userId, is_unlocked: true } }),
+    db.user.findUnique({ where: { id: userId }, select: { next_area_type: true } }),
+    db.userAnimal.findMany({ where: { userId }, select: { animalId: true, animal: { select: { area_type: true } } } }),
+  ])
+  const unlockedTypes = unlockedAreas.map((a) => a.area_type as AreaType)
+  const area = pickBabyArea(unlockedTypes, countAnimalsByArea(ownedAll), (user?.next_area_type as AreaType) ?? null)
+  if (!area) return null
+  const animals = await db.animal.findMany({ where: { area_type: area } })
   if (animals.length === 0) return null
 
-  // そのエリアで、まだ迎えたことがない種類
-  const owned = await db.userAnimal.findMany({
-    where: { userId, animal: { area_type: latestArea } },
-    select: { animalId: true },
-  })
-  const ownedIds = new Set(owned.map((o) => o.animalId))
+  // そのエリアで、まだ迎えたことがない種類(各エリアの最初の3匹は、種類が重ならない)
+  const ownedIds = new Set(ownedAll.filter((o) => o.animal.area_type === area).map((o) => o.animalId))
   const notYetOwned = animals.filter((a) => !ownedIds.has(a.id))
 
-  // TODO: 全種類を迎えたあと(最後のエリアの3種がそろったあと)の選び方は未定。
-  //       今は、そのエリアの全種類からランダムに選ぶ
+  // 3種そろったあと(4〜6匹目)は、そのエリアの3種からランダムに選ぶ
   const candidates = notYetOwned.length > 0 ? notYetOwned : animals
   const animal = candidates[Math.floor(Math.random() * candidates.length)]
 

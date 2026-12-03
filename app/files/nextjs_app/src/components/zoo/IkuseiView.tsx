@@ -7,11 +7,14 @@ import { useSession } from 'next-auth/react'
 import {
   AREA_ORDER,
   FIRST_AREA,
+  MAX_ANIMALS_PER_AREA,
   SPECIES_PER_AREA,
   TRAINING_GROUND_Y,
   countAdultSpecies,
+  countAnimalsByArea,
   findAnimalDef,
   findAreaDef,
+  pickBabyArea,
 } from '@/lib/zooAreas'
 import type { AreaType, Stage } from '@/lib/zooAreas'
 import type { SpriteSheet } from '@/lib/spriteSheet'
@@ -45,6 +48,7 @@ interface UserAnimal {
   task_count: number
   is_placed: boolean
   animal: { name: string; area_type: AreaType; area: { name: string } }
+  zooPlacement?: { id: string; display_stage?: Stage } | null // 動物園に置いた記録(出す姿も、ここに保存する)
 }
 
 interface AreaStatus {
@@ -52,6 +56,8 @@ interface AreaStatus {
   name: string
   order: number
   is_unlocked: boolean
+  animal_count?: number // 迎えた動物の数(赤ちゃん〜大人)
+  is_next?: boolean // 次の赤ちゃんを迎えるエリアに選んでいる
 }
 
 // タスク画面(src/app/tasks/layout.tsx)から呼ぶ操作
@@ -61,6 +67,11 @@ export interface IkuseiHandle {
 
 interface IkuseiViewProps {
   isEmbedded?: boolean // タスク画面に埋め込むときは true
+  // 動物園の「育成」ボタンから開いたときは true。大人になった動物の一覧(送る・動物園に出す姿を選ぶ)を出す。
+  // false(タスク画面)では一覧を出さず、送れる大人がいるときだけ1行の案内を出す(育成中の動物を見やすくするため)
+  inZoo?: boolean
+  onClose?: () => void // あれば、見出しに「✕」を出す(動物園の上に重ねて開いたとき)
+  onChanged?: () => void // 動物園に送った・出す姿を変えたときに呼ぶ(動物園の画面を読み直すため)
 }
 
 type CelebrationKind = 'acquired' | 'growUp'
@@ -100,8 +111,10 @@ function spriteOf(name: string, stage: Stage) {
 }
 
 // 成長段階と動物ごとの倍率から、表示する大きさ(cqw)を決める
+// 育成パネル用の倍率(trainingScale)があればそれを、なければ動物園と同じ倍率(scale)を使う
 function spriteSize(name: string, stage: Stage): number {
-  return STAGE_SPRITE_SIZE[stage] * (findAnimalDef(name)?.scale ?? 1)
+  const def = findAnimalDef(name)
+  return STAGE_SPRITE_SIZE[stage] * (def?.trainingScale ?? def?.scale ?? 1)
 }
 
 function animalEmoji(name: string): string {
@@ -433,7 +446,7 @@ function AnimalThumb({ name, stage }: { name: string; stage: Stage }) {
 
 // ===== 育成パネル本体 =====
 export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function IkuseiView(
-  { isEmbedded = false },
+  { isEmbedded = false, inZoo = false, onClose, onChanged },
   ref,
 ) {
   const { data: session } = useSession()
@@ -444,6 +457,18 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
   const [celebration, setCelebration] = useState<Celebration | null>(null)
   const [hopKey, setHopKey] = useState(0)
   const [placingId, setPlacingId] = useState<string | null>(null)
+  const [choosingArea, setChoosingArea] = useState(false) // 迎えるエリアを保存している途中
+  const [stagingId, setStagingId] = useState<string | null>(null) // 動物園に出す姿を保存している動物
+
+  // 動物園の上に重ねて開いたときは、Esc キーで閉じる
+  useEffect(() => {
+    if (!onClose) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   const [message, setMessage] = useState('')
   const prevAnimalsRef = useRef<UserAnimal[] | null>(null) // 前回読み込んだ動物(演出の判定用)
 
@@ -513,6 +538,7 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
       if (res.ok) {
         setMessage(`${target.animal.name}を動物園に送りました`)
         setReloadKey((key) => key + 1)
+        onChanged?.()
       } else {
         const body = (await res.json().catch(() => null)) as { error?: string } | null
         setMessage(body?.error ?? '動物園に送れませんでした')
@@ -521,6 +547,53 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
       setMessage('通信に失敗しました。もう一度ためしてください')
     } finally {
       setPlacingId(null)
+    }
+  }
+
+  // 動物園に出す姿を変える(見た目だけ。/api/zoo/[id] の display_stage)
+  const handleDisplayStage = async (target: UserAnimal, stage: Stage) => {
+    if (!target.zooPlacement) return
+    setStagingId(target.id)
+    try {
+      const res = await fetch(`/api/zoo/${target.zooPlacement.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ display_stage: stage }),
+      })
+      if (res.ok) {
+        setMessage(`動物園の${target.animal.name}を「${STAGE_LABEL[stage]}」の姿にしました`)
+        setReloadKey((key) => key + 1)
+        onChanged?.()
+      } else {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        setMessage(body?.error ?? '姿を変えられませんでした')
+      }
+    } catch {
+      setMessage('通信に失敗しました。もう一度ためしてください')
+    } finally {
+      setStagingId(null)
+    }
+  }
+
+  // 次の赤ちゃんを迎えるエリアを選ぶ(DB に保存する。/api/areas/next)
+  const handleChooseArea = async (type: AreaType) => {
+    setChoosingArea(true)
+    try {
+      const res = await fetch('/api/areas/next', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ area_type: type }),
+      })
+      if (res.ok) {
+        setReloadKey((key) => key + 1)
+      } else {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        setMessage(body?.error ?? 'エリアを選べませんでした')
+      }
+    } catch {
+      setMessage('通信に失敗しました。もう一度ためしてください')
+    } finally {
+      setChoosingArea(false)
     }
   }
 
@@ -541,7 +614,13 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
     return `${def?.emoji ?? ''}${name}`
   }
 
-  const sceneArea: AreaType = growing ? growing.animal.area_type : currentArea
+  // 次の赤ちゃんを迎えるエリア(サーバーの src/lib/game.ts と同じ決め方)。null なら全エリアが満員で、もう来ない
+  const animalCounts = countAnimalsByArea(list)
+  const chosenArea = areas.find((a) => a.is_next)?.area_type ?? null
+  const babyArea = pickBabyArea(unlockedTypes, animalCounts, chosenArea)
+  const canChooseArea = unlockedTypes.length >= 2 // 開園しているエリアが2つ以上なら、選べる
+
+  const sceneArea: AreaType = growing ? growing.animal.area_type : (babyArea ?? currentArea)
   const sceneDef = findAreaDef(sceneArea)
   // 水の中の範囲(壁紙の大きさが分かるエリアだけ)
   const sceneWater =
@@ -558,9 +637,15 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
         <h2 className="ik-title">
           <span aria-hidden="true">🐣</span> 育成中の動物
         </h2>
-        <Link href="/zoo/map" className="ik-head-link">
-          動物園へ →
-        </Link>
+        {onClose ? (
+          <button className="ik-btn ik-close" onClick={onClose} aria-label="育成パネルを閉じる">
+            ✕
+          </button>
+        ) : (
+          <Link href="/zoo/map" className="ik-head-link">
+            動物園へ →
+          </Link>
+        )}
       </header>
 
       {/* ===== 舞台(エリアの地面と、歩き回る動物。上に HUD を重ねる) ===== */}
@@ -585,11 +670,14 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/assets/ui/mystery_animal.png" alt="" draggable={false} />
             </div>
-            <p className="ik-signboard">
-              {list.length === 0 ? 'タスクを1つ完了すると' : '次のタスクを完了すると'}
-              <br />
-              赤ちゃんがやってくる!
-            </p>
+            {/* 全エリアが満員(もう赤ちゃんが来ない)ときは、案内を出さない */}
+            {babyArea && (
+              <p className="ik-signboard">
+                {list.length === 0 ? 'タスクを1つ完了すると' : '次のタスクを完了すると'}
+                <br />
+                赤ちゃんがやってくる!
+              </p>
+            )}
           </div>
         )}
 
@@ -667,9 +755,9 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
                 <>
                   あと<strong>{nextGoal - count}</strong>タスクで{nextGoalLabel}に!
                 </>
-              ) : (
+              ) : babyArea ? (
                 'タスクを完了して、新しい動物を迎えよう'
-              )}
+              ) : null}
             </p>
           </div>
         )}
@@ -683,8 +771,50 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
         )}
       </div>
 
-      {/* ===== 大人になった動物(動物園に送れる) ===== */}
-      {adults.length > 0 && (
+      {/* ===== 次の赤ちゃんを迎えるエリア(開園しているエリアが2つ以上のとき) ===== */}
+      {ready && canChooseArea && (
+        <div className="ik-box">
+          <div className="ik-box-head">
+            <span>次に迎えるエリア</span>
+            <span className="ik-box-note">1エリア{MAX_ANIMALS_PER_AREA}匹まで</span>
+          </div>
+          <div className="ik-area-choices" role="radiogroup" aria-label="次の赤ちゃんを迎えるエリア">
+            {AREA_ORDER.map((type) => {
+              const unlocked = unlockedTypes.includes(type)
+              const animalCount = animalCounts[type] ?? 0
+              const full = animalCount >= MAX_ANIMALS_PER_AREA
+              const selected = type === babyArea
+              return (
+                <button
+                  key={type}
+                  role="radio"
+                  aria-checked={selected}
+                  className={`ik-area-choice${selected ? ' selected' : ''}`}
+                  onClick={() => handleChooseArea(type)}
+                  disabled={!unlocked || full || selected || choosingArea}
+                >
+                  <span className="ik-area-choice-name">{unlocked ? areaLabel(type) : '🔒'}</span>
+                  {unlocked && (
+                    <span className="ik-area-choice-count">
+                      {animalCount}/{MAX_ANIMALS_PER_AREA}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ===== タスク画面: 送れる大人がいるときだけ、動物園の育成パネルへの案内を出す ===== */}
+      {!inZoo && waitingCount > 0 && (
+        <Link href="/zoo/training" className="ik-adult-notice">
+          🐾 大人になった動物が <strong>{waitingCount}</strong> 匹います → 動物園で見る
+        </Link>
+      )}
+
+      {/* ===== 大人になった動物(動物園で開いたときだけ。動物園に送れる・出す姿を選べる) ===== */}
+      {inZoo && adults.length > 0 && (
         <div className="ik-box">
           <div className="ik-box-head">
             <span>大人になった動物</span>
@@ -693,12 +823,34 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
           <ul className="ik-adults">
             {adults.map((a) => (
               <li key={a.id} className="ik-adult">
-                <AnimalThumb name={a.animal.name} stage="ADULT" />
+                <AnimalThumb name={a.animal.name} stage={a.zooPlacement?.display_stage ?? 'ADULT'} />
                 <div className="ik-adult-text">
                   <p className="ik-adult-name">{a.animal.name}</p>
                   <p className="ik-adult-area">{areaLabel(a.animal.area_type)}</p>
                 </div>
-                {a.is_placed ? (
+                {a.is_placed && a.zooPlacement ? (
+                  <div className="ik-placed-box">
+                    <span className="ik-placed">✓ 動物園にいます</span>
+                    {/* 動物園に出す姿(見た目だけ。成長段階は大人のまま) */}
+                    <div className="ik-stage-pick" role="radiogroup" aria-label={`${a.animal.name}の動物園での姿`}>
+                      {(['BABY', 'CHILD', 'ADULT'] as const).map((stage) => {
+                        const current = (a.zooPlacement?.display_stage ?? 'ADULT') === stage
+                        return (
+                          <button
+                            key={stage}
+                            role="radio"
+                            aria-checked={current}
+                            className={`ik-stage-btn${current ? ' current' : ''}`}
+                            onClick={() => handleDisplayStage(a, stage)}
+                            disabled={current || stagingId !== null}
+                          >
+                            {STAGE_LABEL[stage]}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ) : a.is_placed ? (
                   <span className="ik-placed">✓ 動物園にいます</span>
                 ) : (
                   <button className="ik-btn ik-btn-go" onClick={() => handlePlace(a)} disabled={placingId !== null}>
@@ -777,6 +929,7 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
         /* ---- 舞台 ---- */
         .ik-scene {
           position: relative;
+          flex-shrink: 0; /* パネルの中身が増えても縮めない(縮むと、舞台が線のように潰れる) */
           container-type: inline-size; /* 中の大きさを、舞台の横幅に合わせる(cqw) */
           aspect-ratio: 1 / 1;
           overflow: hidden;
@@ -1192,6 +1345,125 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
           }
         }
 
+        /* ---- 見出しの閉じるボタン(動物園の上に開いたとき) ---- */
+        .ik-close {
+          min-width: 44px;
+          min-height: 44px;
+          font-size: 16px;
+        }
+
+        /* ---- タスク画面: 送れる大人がいるときの案内 ---- */
+        .ik-adult-notice {
+          display: block;
+          padding: 10px 12px;
+          background: #1e2235;
+          border: 3px solid #f4e6b8;
+          box-shadow: 0 0 0 3px #0b0d17;
+          color: #f4e6b8;
+          font-size: 13px;
+          line-height: 1.5;
+        }
+        .ik-adult-notice strong {
+          margin: 0 2px;
+          font-size: 15px;
+          color: #ff8a65;
+        }
+        .ik-adult-notice:hover {
+          background: #2a2f48;
+          text-decoration: underline;
+        }
+
+        /* ---- 動物園に出す姿 ---- */
+        .ik-placed-box {
+          margin-left: auto; /* 狭くて次の行に回ったときも、右に寄せる */
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 4px;
+        }
+        .ik-stage-pick {
+          display: flex;
+          gap: 4px;
+        }
+        .ik-stage-btn {
+          min-width: 44px;
+          min-height: 32px;
+          padding: 2px 6px;
+          font-family: inherit;
+          font-size: 12px;
+          color: #1e2235;
+          background: #f4e6b8;
+          border: 2px solid #0b0d17;
+          cursor: pointer;
+        }
+        .ik-stage-btn:hover:not(:disabled) {
+          background: #fff2c6;
+        }
+        .ik-stage-btn.current {
+          background: #ffe066;
+          border-color: #c0392b;
+          font-weight: bold;
+          cursor: default;
+        }
+        .ik-stage-btn:disabled:not(.current) {
+          opacity: 0.6;
+          cursor: default;
+        }
+
+        /* ---- 次に迎えるエリア ---- */
+        .ik-box-note {
+          font-size: 12px;
+          font-weight: normal;
+          color: #b9b08c;
+        }
+        .ik-area-choices {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 6px;
+        }
+        @container (max-width: 400px) {
+          .ik-area-choices {
+            grid-template-columns: repeat(2, 1fr);
+          }
+        }
+        .ik-area-choice {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 2px;
+          min-height: 44px;
+          padding: 4px 2px;
+          font-family: inherit;
+          color: #1e2235;
+          background: #f4e6b8;
+          border: 3px solid #0b0d17;
+          box-shadow: inset -3px -3px 0 #c9b273;
+          cursor: pointer;
+        }
+        .ik-area-choice:hover:not(:disabled) {
+          background: #fff2c6;
+        }
+        .ik-area-choice.selected {
+          background: #ffe066;
+          border-color: #c0392b;
+          cursor: default;
+        }
+        .ik-area-choice:disabled:not(.selected) {
+          background: #6b6f87;
+          color: #e6e1cc;
+          box-shadow: inset -3px -3px 0 #4e5169;
+          cursor: default;
+        }
+        .ik-area-choice-name {
+          font-size: 12px;
+          font-weight: bold;
+          white-space: nowrap;
+        }
+        .ik-area-choice-count {
+          font-size: 12px;
+        }
+
         /* ---- 大人になった動物 ---- */
         .ik-box {
           padding: 10px 12px;
@@ -1232,6 +1504,7 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
         }
         .ik-adult {
           display: flex;
+          flex-wrap: wrap; /* 狭いときは、姿のボタンを次の行に回す */
           align-items: center;
           gap: 10px;
           padding: 4px 6px;

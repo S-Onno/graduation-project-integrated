@@ -42,8 +42,11 @@ export interface AnimalDef {
   emoji: string
   slug?: string // スプライトのフォルダ名(public/sprites/animals/<slug>/)
   scale?: number // 大きさの倍率(1 が標準)。ゾウを大きめにする、などの調整用
+  trainingScale?: number // 育成パネルだけの大きさの倍率。なければ scale を使う(1匹だけを大きく見せる画面なので、別に決められる)
   sprites?: Partial<Record<Stage, SpriteDef>> // 成長段階ごとのスプライト。ない段階は絵文字で表示する
   zooSprite?: SpriteDef // 動物園(PixiJS)で歩かせるスプライト。zooAnimalDef() が sprites.ADULT から作る
+  label?: string // 動物園の名札に出す名前(同じ種類が2匹以上いるとき「ライオン②」のように分ける)。なければ name
+  zooStage?: Stage // 動物園に出す姿(zooAnimalDef() が決める)。動物園の大きさは ZOO_STAGE_SCALE をかける
 }
 
 export interface AreaDef {
@@ -67,6 +70,33 @@ export interface AreaDef {
 export const AREA_ORDER: AreaType[] = ['SAVANNA', 'JUNGLE', 'SNOW', 'WATER']
 export const FIRST_AREA: AreaType = AREA_ORDER[0]
 export const SPECIES_PER_AREA = 3 // 1つのエリアの動物の種類の数(開園の条件で使う)
+// 1つのエリアに迎えられる動物の数(赤ちゃん〜大人。育成中も含む)。あとで変えるときは、ここだけ直す
+export const MAX_ANIMALS_PER_AREA = 6
+
+// 次の赤ちゃんを迎えるエリアを決める(サーバーの src/lib/game.ts と、育成パネルの表示で使う)
+//   1. 選んだエリア(preferred)が開園していて、空きがあれば、そこ
+//   2. なければ、空きのある開園済みのエリアのうち、いちばん新しく開園したエリア
+//   3. どこにも空きがなければ null(新しい赤ちゃんは来ない)
+// TODO: 全エリアが満員になったあとの扱いは未定(今は、新しい赤ちゃんが来ないだけ)
+export function pickBabyArea(
+  unlocked: AreaType[],
+  counts: Partial<Record<AreaType, number>>,
+  preferred: AreaType | null,
+): AreaType | null {
+  const hasRoom = (type: AreaType) => unlocked.includes(type) && (counts[type] ?? 0) < MAX_ANIMALS_PER_AREA
+  if (preferred && hasRoom(preferred)) return preferred
+  return [...AREA_ORDER].reverse().find(hasRoom) ?? null
+}
+
+// エリアごとの、迎えた動物の数(赤ちゃん〜大人)
+export function countAnimalsByArea(userAnimals: { animal: { area_type: string } }[]): Partial<Record<AreaType, number>> {
+  const counts: Partial<Record<AreaType, number>> = {}
+  for (const a of userAnimals) {
+    const type = a.animal.area_type as AreaType
+    counts[type] = (counts[type] ?? 0) + 1
+  }
+  return counts
+}
 
 // エリアで、大人まで育てた種類の数(同じ種類を何匹育てても1と数える)
 export function countAdultSpecies(
@@ -84,6 +114,8 @@ export function countAdultSpecies(
 // (元の画像の大きさは 128px〜335px とばらばらなので、倍率ではなく、表示する大きさで決める)
 export const ZOO_SPRITE_SIZE = 130
 export const EMOJI_BOX = 96 // 絵文字で表示するときの大きさ(px)
+// 動物園に出す姿(育成パネルで選ぶ。ZooPlacement.display_stage)ごとの大きさ。大人を1とする
+export const ZOO_STAGE_SCALE: Record<Stage, number> = { BABY: 0.6, CHILD: 0.8, ADULT: 1 }
 export const WALK_SPEED_PX = 60 // 歩く速さ(1秒あたりのpx)
 export const COMMAND_SPEED_PX = 120 // タップで指示されたときの速さ(1秒あたりのpx)
 export const COMMAND_PAUSE_MS = 5000 // 指示された場所に着いてから、また自由に歩き出すまでの時間
@@ -120,8 +152,13 @@ function spritesFor(slug: string): Partial<Record<Stage, SpriteDef>> {
 }
 
 // 動物の定義を作る(slug のフォルダにあるスプライトを自動で登録する)
-function animal(name: string, emoji: string, slug: string, options: { scale?: number } = {}): AnimalDef {
-  return { name, emoji, slug, scale: options.scale, sprites: spritesFor(slug) }
+function animal(
+  name: string,
+  emoji: string,
+  slug: string,
+  options: { scale?: number; trainingScale?: number } = {},
+): AnimalDef {
+  return { name, emoji, slug, scale: options.scale, trainingScale: options.trainingScale, sprites: spritesFor(slug) }
 }
 
 // 育成パネルで、足元を置く高さの標準(壁紙の上から%)。
@@ -207,7 +244,8 @@ export const AREA_DEFS: AreaDef[] = [
     fallback: 'linear-gradient(#86d0a8 0%, #86d0a8 18%, #3f9b4a 18%, #2b6e34 100%)',
     animals: [
       animal('ゴリラ', '🦍', 'gorilla'),
-      animal('オウム', '🦜', 'parrot'),
+      // 絵の中の大きさがゴリラとほぼ同じなので、小さくする(動物園は約3分の1、育成パネルは少しだけ)
+      animal('オウム', '🦜', 'parrot', { scale: 0.33, trainingScale: 0.6 }),
       animal('サル', '🐒', 'monkey'),
     ],
   },
@@ -325,9 +363,9 @@ export function findAnimalDef(name: string): AnimalDef | undefined {
   return undefined
 }
 
-// 動物園(PixiJS)で歩かせる設定を作る。動物園にいるのは大人なので、大人のスプライトを使う
-export function zooAnimalDef(def: AnimalDef): AnimalDef {
-  const adult = def.sprites?.ADULT
-  if (!adult) return def
-  return { ...def, zooSprite: adult }
+// 動物園(PixiJS)で歩かせる設定を作る。動物園にいるのは大人だが、出す姿(stage)は育成パネルで選べる。
+// 選んだ姿のスプライトがなければ、大人のスプライトを使う
+export function zooAnimalDef(def: AnimalDef, stage: Stage = 'ADULT'): AnimalDef {
+  const sprite = def.sprites?.[stage] ?? def.sprites?.ADULT
+  return { ...def, zooSprite: sprite, zooStage: stage }
 }
