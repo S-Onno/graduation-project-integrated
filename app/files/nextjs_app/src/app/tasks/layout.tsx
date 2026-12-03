@@ -26,6 +26,7 @@ const TASK_VIEWS = [
   { href: '/tasks', label: 'リスト' },
   { href: '/tasks/calendar', label: 'カレンダー' },
   { href: '/tasks/matrix', label: 'マトリクス' },
+  { href: '/tasks/pomodoro', label: 'ポモドーロ' },
 ]
 
 // 見出し(PC のみ。スマホでは上部バーに任せる)

@@ -737,7 +737,7 @@ body {
 
   /* 下のタブバー */
   .tabbar {
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-template-columns: repeat(5, 1fr);
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 80;
     height: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
@@ -895,4 +895,97 @@ body {
   100% {
     transform: rotate(0deg);
   }
+}
+
+/* ==========================================================================
+   ポモドーロ(/tasks/pomodoro)と、小さな残り時間の表示
+   集中は緑、休憩は青、長い休憩は黄土。数字はドット文字
+   ========================================================================== */
+.pomo { --pomo-color: var(--c-green); --pomo-dark: var(--c-green-dark); display: flex; flex-direction: column; gap: 14px; padding: 8px 0 24px; }
+.pomo-short { --pomo-color: var(--c-blue); --pomo-dark: #375f82; }
+.pomo-long { --pomo-color: var(--c-yellow); --pomo-dark: var(--c-yellow-ink); }
+
+.pomo-card {
+  background: var(--cream); border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+  box-shadow: 2px 2px 0 var(--c-line-strong); padding: 18px 16px;
+  display: flex; flex-direction: column; align-items: center; gap: 16px;
+}
+.pomo-card-title { align-self: flex-start; font-weight: 700; color: var(--zoo-text-sub); }
+
+.pomo-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; max-width: 420px; }
+.pomo-mode-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; padding: 6px 4px;
+  font-family: inherit; font-weight: 700; color: var(--zoo-text-sub); cursor: pointer;
+  background: var(--zoo-bg-sub); border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+.pomo-mode-btn.active { background: var(--pomo-color); border-color: var(--pomo-dark); color: #fff; box-shadow: 0 2px 0 var(--pomo-dark); }
+.pomo-mode-min { font-family: var(--font-dot); font-size: 12px; font-weight: normal; }
+
+/* スマホでは、右端の「育成中」のつまみと重ならない大きさにする */
+.pomo-ring { position: relative; width: min(260px, 60vw); aspect-ratio: 1; }
+.pomo-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.pomo-ring-track { fill: none; stroke: var(--zoo-border); stroke-width: 12; }
+.pomo-ring-bar { fill: none; stroke: var(--pomo-color); stroke-width: 12; stroke-linecap: round; transition: stroke-dashoffset 0.25s linear; }
+.pomo-ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.pomo-ring-mode { font-weight: 700; color: var(--pomo-dark); }
+.pomo-time { font-family: var(--font-dot); font-size: clamp(44px, 12vw, 60px); line-height: 1; color: var(--zoo-text); letter-spacing: 1px; }
+.pomo-paused { font-size: 12px; color: var(--zoo-text-muted); }
+
+.pomo-controls { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.pomo-main-btn { min-width: 132px; min-height: 48px; font-size: 16px; font-weight: 700; background: var(--pomo-color); }
+.pomo-main-btn:hover { background: var(--pomo-dark); }
+.pomo-sub-btn { min-height: 44px; min-width: 88px; }
+.pomo-sub-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.pomo-cycle { display: flex; align-items: center; gap: 6px; color: var(--zoo-text-sub); font-size: 13px; }
+.pomo-cycle-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--c-green-dark); background: transparent; }
+.pomo-cycle-dot.filled { background: var(--c-green); }
+.pomo-cycle-text { margin-left: 4px; }
+.pomo-note { font-size: 12px; color: var(--zoo-text-muted); }
+
+.pomo-task { align-items: stretch; gap: 12px; }
+.pomo-task-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pomo-choice-btn {
+  min-height: 44px; font-family: inherit; font-weight: 700; color: var(--zoo-text-sub); cursor: pointer;
+  background: var(--zoo-bg-sub); border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+.pomo-choice-btn.active { background: var(--cream); color: var(--zoo-text); border-color: var(--wood); box-shadow: 2px 2px 0 var(--wood); }
+.pomo-task-select {
+  width: 100%; min-height: 44px; padding: 8px 10px; font-family: inherit; font-size: 15px; color: var(--zoo-text);
+  background: #fff; border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+
+.pomo-finished {
+  background: var(--zoo-amber-bg); border: 2px solid var(--wood); border-radius: var(--zoo-radius);
+  box-shadow: 2px 2px 0 var(--wood); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+}
+.pomo-finished-title { font-weight: 700; color: var(--wood-dark); }
+.pomo-finished-text { color: var(--zoo-text); }
+.pomo-finished-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pomo-finished-actions .tl-btn-primary, .pomo-finished-actions .tl-btn-ghost { min-height: 44px; }
+
+.pomo-today { text-align: center; color: var(--zoo-text-sub); }
+.pomo-today-num { font-family: var(--font-dot); font-size: 22px; color: var(--zoo-text); }
+
+/* 小さな残り時間の表示 */
+.pomo-mini {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px;
+  text-decoration: none; font-weight: 700; white-space: nowrap;
+  color: #fff; background: var(--c-green); border: 2px solid var(--c-green-dark); border-radius: 99px;
+}
+.pomo-mini-short { background: var(--c-blue); border-color: #375f82; }
+.pomo-mini-long { background: var(--c-yellow); border-color: var(--c-yellow-ink); }
+.pomo-mini-done { background: var(--wood); border-color: var(--wood-dark); animation: pomoBlink 1.2s ease-in-out infinite; }
+.pomo-mini.paused { opacity: 0.75; }
+.pomo-mini-time { font-family: var(--font-dot); font-weight: normal; font-size: 15px; }
+.pomo-mini-mode:empty { display: none; }
+.pomo-mini-bar { margin-left: auto; font-size: 12px; }
+/* 動物園: エリアの右上に、ドット風の枠で */
+.pomo-mini-zoo {
+  position: absolute; top: 12px; right: 12px; z-index: 3200; border-radius: 0;
+  font-size: 12px; box-shadow: 0 0 0 3px #0b0d17;
+}
+@keyframes pomoBlink { 50% { opacity: 0.55; } }
+@media (max-width: 768px) {
+  .pomo-mini-bar .pomo-mini-mode { display: none; }
 }
