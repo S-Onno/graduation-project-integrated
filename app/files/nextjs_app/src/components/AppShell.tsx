@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation'
 import { signOut } from 'next-auth/react'
 import { Icon } from '@/components/ui/Icon'
 import type { IconName } from '@/components/ui/Icon'
+import { PomodoroMini } from '@/components/pomodoro/PomodoroMini'
 
 interface NavItem {
   href: string
@@ -19,6 +20,7 @@ const TASK_NAV: NavItem[] = [
   { href: '/tasks', label: 'タスク管理', short: 'リスト', icon: 'list' },
   { href: '/tasks/calendar', label: 'カレンダー', short: 'カレンダー', icon: 'calendar' },
   { href: '/tasks/matrix', label: 'マトリクス', short: 'マトリクス', icon: 'matrix' },
+  { href: '/tasks/pomodoro', label: 'ポモドーロ', short: 'ポモドーロ', icon: 'timer' },
 ]
 const ZOO_NAV: NavItem = { href: '/zoo/map', label: '動物園', short: '動物園', icon: 'zoo' }
 const NAV = [...TASK_NAV, ZOO_NAV]
@@ -111,6 +113,8 @@ export function AppShell({
           <h1 className="topbar-title">
             {NAV.find(n => n.href === currentHref)?.label ?? 'ZooTask'}
           </h1>
+          {/* ポモドーロが動いているときだけ、残り時間を出す */}
+          <PomodoroMini variant="bar" />
         </header>
 
         <main className="page-container">
