@@ -1,14 +1,6 @@
-'use client'
+import { ZooScreen } from '@/components/zoo/ZooScreen'
 
-import { IkuseiView } from '@/components/zoo/IkuseiView'
-
-// 育成パネルを単独で開いたとき(/zoo/training)。中身は components/zoo/IkuseiView.tsx
+// 育成パネル。動物園の画面の上に、育成パネルを開いた状態で表示する(中身は components/zoo/IkuseiView.tsx)
 export default function IkuseiPage() {
-  return (
-    <div style={{ minHeight: '100dvh', padding: 24, background: 'var(--zoo-bg-sub, #f4ead2)' }}>
-      <div style={{ maxWidth: 560, margin: '0 auto' }}>
-        <IkuseiView />
-      </div>
-    </div>
-  )
+  return <ZooScreen initialPanel="training" />
 }

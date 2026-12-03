@@ -15,9 +15,10 @@ import {
   findAnimalDef,
   zooAnimalDef,
 } from '@/lib/zooAreas'
-import type { AnimalDef, AreaDef, AreaType } from '@/lib/zooAreas'
+import type { AnimalDef, AreaDef, AreaType, Stage } from '@/lib/zooAreas'
 import { PomodoroMini } from '@/components/pomodoro/PomodoroMini'
 import { AnimalArt, ZukanPanel, buildZukanRecords, discoveredKeys, useZukanSeen } from '@/components/zoo/ZukanPanel'
+import { IkuseiView } from '@/components/zoo/IkuseiView'
 
 /* ============================================================
  * 動物園画面(1エリアを壁紙つきで表示し、動物が歩き回る)
@@ -37,6 +38,9 @@ import { AnimalArt, ZukanPanel, buildZukanRecords, discoveredKeys, useZukanSeen 
  *   なければ絵文字で、画面内を歩き回る
  * ============================================================ */
 
+// 名札の番号(2匹目から付ける。1エリア MAX_ANIMALS_PER_AREA 匹までなので、⑥まであれば足りる)
+const CIRCLED_NUMBERS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩']
+
 // PixiJS はブラウザでしか動かないので、この画面を開いたときだけ読み込む(ほかの画面は重くならない)
 const ZooPixiCanvas = dynamic(() => import('@/components/zoo/pixi/ZooPixiCanvas'), { ssr: false })
 
@@ -55,6 +59,7 @@ interface UserAnimal {
   is_placed: boolean
   acquired_at?: string
   animal: { name: string; area_type: string }
+  zooPlacement?: { display_stage?: Stage } | null // 動物園に出す姿(育成パネルで選ぶ)
 }
 
 interface MenuButton {
@@ -91,7 +96,7 @@ function backgroundStyle(def: AreaDef): CSSProperties {
 }
 
 interface ZooScreenProps {
-  initialPanel?: 'zukan' // 開いたときに図鑑を出す(/zoo/zukan から開いたとき)
+  initialPanel?: 'zukan' | 'training' // 開いたときに図鑑・育成パネルを出す(/zoo/zukan・/zoo/training から開いたとき)
 }
 
 export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
@@ -102,6 +107,8 @@ export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
   const [currentType, setCurrentType] = useState<AreaType>(FIRST_AREA) // 最初はサバンナを表示
   const [mapOpen, setMapOpen] = useState(false)
   const [zukanOpen, setZukanOpen] = useState(initialPanel === 'zukan')
+  const [trainingOpen, setTrainingOpen] = useState(initialPanel === 'training')
+  const [reloadKey, setReloadKey] = useState(0) // 増やすと、エリアと動物を読み直す(育成パネルで送った・姿を変えたとき)
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
@@ -124,18 +131,25 @@ export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
     return () => {
       ignore = true
     }
-  }, [session])
+  }, [session, reloadKey])
 
   // エリアごとの、動物園に送った(配置した)動物。動物園にいるのは大人なので、大人の見た目で歩かせる
+  // 同じ種類が2匹以上いるときは、名札を「ライオン」「ライオン②」のように分ける
   // userAnimals が変わったときだけ作り直す(作り直すと、PixiJS の画面も作り直しになるため)
   const placedByArea = useMemo(() => {
     const map: Record<AreaType, AnimalDef[]> = { SAVANNA: [], JUNGLE: [], SNOW: [], WATER: [] }
+    const seenCount = new Map<string, number>() // 種類ごとに、何匹目か
     for (const userAnimal of userAnimals) {
       if (!userAnimal.is_placed) continue
       const type = userAnimal.animal.area_type as AreaType
       if (!map[type]) continue
-      const def = findAnimalDef(userAnimal.animal.name)
-      map[type].push(def ? zooAnimalDef(def) : { name: userAnimal.animal.name, emoji: '🐾' })
+      const name = userAnimal.animal.name
+      const nth = (seenCount.get(name) ?? 0) + 1
+      seenCount.set(name, nth)
+      const label = nth === 1 ? name : `${name}${CIRCLED_NUMBERS[nth - 1] ?? nth}`
+      const def = findAnimalDef(name)
+      const stage = userAnimal.zooPlacement?.display_stage ?? 'ADULT' // 動物園に出す姿(見た目だけ)
+      map[type].push({ ...(def ? zooAnimalDef(def, stage) : { name, emoji: '🐾' }), label })
     }
     return map
   }, [userAnimals])
@@ -171,11 +185,19 @@ export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
     if (button.id === 'map') {
       setMapOpen((prev) => !prev)
       setZukanOpen(false)
+      setTrainingOpen(false)
       return
     }
     if (button.id === 'book') {
       setZukanOpen(true)
       setMapOpen(false)
+      setTrainingOpen(false)
+      return
+    }
+    if (button.id === 'training') {
+      setTrainingOpen(true)
+      setMapOpen(false)
+      setZukanOpen(false)
       return
     }
     if (button.href) {
@@ -198,6 +220,8 @@ export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
   const zukanRecords = buildZukanRecords(userAnimals)
   const unlockedCount = AREA_DEFS.filter((a) => isUnlocked(a.type)).length
   const placedCount = userAnimals.filter((a) => a.is_placed).length
+  // 大人になったのに、まだ動物園に送っていない動物の数(「育成」ボタンに出す)
+  const waitingAdults = userAnimals.filter((a) => a.stage === 'ADULT' && !a.is_placed).length
   const activeType: AreaType = isUnlocked(currentType) ? currentType : FIRST_AREA
   const activeDef = AREA_DEFS.find((a) => a.type === activeType) ?? AREA_DEFS[0]
   const animalsHere = placedByArea[activeDef.type]
@@ -348,11 +372,16 @@ export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
         {MENU_BUTTONS.map((button) => (
           <button
             key={button.id}
-            className={`zoo-btn zoo-menu-btn${(button.id === 'map' && mapOpen) || (button.id === 'book' && zukanOpen) ? ' active' : ''}`}
+            className={`zoo-btn zoo-menu-btn${(button.id === 'map' && mapOpen) || (button.id === 'book' && zukanOpen) || (button.id === 'training' && trainingOpen) ? ' active' : ''}`}
             onClick={() => handleMenu(button)}
           >
             <span className="zoo-menu-icon">{button.icon}</span>
             <span className="zoo-menu-label">{button.label}</span>
+            {button.id === 'training' && waitingAdults > 0 && (
+              <span className="zoo-menu-badge" aria-label={`動物園に送れる大人 ${waitingAdults}`}>
+                {waitingAdults}
+              </span>
+            )}
             {button.id === 'book' && zukanNewCount > 0 && (
               <span className="zoo-menu-badge" aria-label={`図鑑に新しい動物 ${zukanNewCount}`}>
                 {zukanNewCount}
@@ -365,6 +394,19 @@ export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
       {notice && <div className="zoo-notice">{notice}</div>}
 
       {/* ===== 図鑑(画面の上に重ねて開く) ===== */}
+      {/* ===== 育成パネル(画面の上に重ねて開く) ===== */}
+      {trainingOpen && (
+        <div className="zoo-training-backdrop" onClick={() => setTrainingOpen(false)}>
+          <div className="zoo-training-panel" onClick={(e) => e.stopPropagation()}>
+            <IkuseiView
+              inZoo
+              onClose={() => setTrainingOpen(false)}
+              onChanged={() => setReloadKey((key) => key + 1)}
+            />
+          </div>
+        </div>
+      )}
+
       {zukanOpen && (
         <ZukanPanel
           userId={session?.user?.id}
@@ -543,6 +585,29 @@ export function ZooScreen({ initialPanel }: ZooScreenProps = {}) {
         .zoo-menu-btn.active {
           background: #ffe066;
         }
+        /* ---- 育成パネル(動物園の上に重ねて開く) ---- */
+        .zoo-training-backdrop {
+          position: absolute;
+          inset: 0;
+          z-index: 4000;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 16px;
+          background: rgba(11, 13, 23, 0.6);
+        }
+        .zoo-training-panel {
+          width: min(520px, 100%);
+          max-height: 100%;
+          overflow-y: auto;
+          overscroll-behavior: contain;
+        }
+        @media (max-width: 599px) {
+          .zoo-training-backdrop {
+            padding: 8px;
+          }
+        }
+
         .zoo-menu-badge {
           position: absolute;
           top: -10px;

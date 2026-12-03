@@ -140,7 +140,8 @@ export function TasksProvider({
     (data: CompleteResult) => {
       const update = data.animalUpdate
       if (update?.type === 'acquired') {
-        showInfo(`${update.animal?.animal.name ?? '動物'}の赤ちゃんがやってきました`)
+        // 全エリアが満員のときは、新しい赤ちゃんは来ない(animal が null)。そのときは完了だけを知らせる
+        showInfo(update.animal ? `${update.animal.animal.name}の赤ちゃんがやってきました` : 'タスクを完了しました')
       } else if (update?.type === 'growUp') {
         showInfo(`${update.animal?.animal.name}が${STAGE_LABEL[update.newStage ?? ''] ?? ''}に育ちました`)
       } else {
@@ -150,7 +151,7 @@ export function TasksProvider({
         // サーバーからは 'JUNGLE' のような種類が返るので、日本語のエリア名に直して出す
         const area = findAreaDef(data.areaUnlocked as AreaType)
         const label = area ? `${area.emoji} ${area.name}` : data.areaUnlocked
-        setTimeout(() => showInfo(`新しいエリア「${label}」が開園しました!`), 1500)
+        setTimeout(() => showInfo(`新しいエリア「${label}」が開園しました! 育成パネルで、次に迎えるエリアを選べます`), 1500)
       }
     },
     [showInfo],

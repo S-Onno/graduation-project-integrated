@@ -170,32 +170,45 @@ export function AnimalArt({
   playing: boolean
   fit: number // 絵の長い辺が、枠の何%になるか
 }) {
-  const jsonUrl = findAnimalDef(name)?.sprites?.[stage]?.walk
-  const state = useSpriteSheet(jsonUrl)
+  const sprite = findAnimalDef(name)?.sprites?.[stage]
+  const state = useSpriteSheet(sprite?.walk)
+  // 特別な動き(羽ばたく・飛ぶなど)。あれば、歩く動きのあとに順番に見せる
+  const restState = useSpriteSheet(sprite?.specials?.find((s) => s.motion === 'rest')?.json)
+  const moveState = useSpriteSheet(sprite?.specials?.find((s) => s.motion === 'move')?.json)
   const sheet = state.status === 'ready' ? state.sheet : null
+  const restSheet = restState.status === 'ready' ? restState.sheet : null
+  const moveSheet = moveState.status === 'ready' ? moveState.sheet : null
   const frameRef = useRef<HTMLDivElement>(null)
 
   // カーソルを合わせている間だけ、コマを進める(動きを減らす設定の人には動かさない)
+  // 歩く → (飛ぶ) → (その場の動き) → 歩く … の順に、1周ずつ見せる
   useEffect(() => {
     if (!sheet || !playing || !discovered) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const el = frameRef.current
     if (!el) return
+    const order = [sheet, moveSheet, restSheet].filter((s): s is NonNullable<typeof s> => s !== null)
+    let which = 0
     let index = 0
     let timer = 0
     const step = () => {
-      index = (index + 1) % sheet.frames.length
-      const frame = sheet.frames[index]
-      Object.assign(el.style, frameStyle(sheet, frame, fitWidth(sheet, fit)))
+      index += 1
+      if (index >= order[which].frames.length) {
+        index = 0
+        which = (which + 1) % order.length
+      }
+      const current = order[which]
+      const frame = current.frames[index]
+      Object.assign(el.style, frameStyle(current, frame, fitWidth(current, fit)))
       timer = window.setTimeout(step, frame.duration)
     }
     timer = window.setTimeout(step, sheet.frames[0].duration)
     return () => {
       window.clearTimeout(timer)
-      // 止めたら、最初のコマに戻す
+      // 止めたら、歩く動きの最初のコマに戻す
       Object.assign(el.style, frameStyle(sheet, sheet.frames[0], fitWidth(sheet, fit)))
     }
-  }, [sheet, playing, discovered, fit])
+  }, [sheet, moveSheet, restSheet, playing, discovered, fit])
 
   const label = discovered ? `${name}(${STAGE_LABEL[stage]})` : 'まだ育てていない動物'
   // 絵の見た目の CSS は、この部品と一緒に読み込む(図鑑の外、動物園の「動物の状況」でも使うため)

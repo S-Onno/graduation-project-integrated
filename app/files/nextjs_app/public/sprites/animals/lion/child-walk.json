@@ -14,13 +14,13 @@
       "rows": 4
     },
     "frameCount": 16,
-    "frameDurationMs": 170,
+    "frameDurationMs": 100,
     "facing": "right",
     "contentBox": {
-      "x": 24,
-      "y": 32,
-      "w": 270,
-      "h": 260
+      "x": 23,
+      "y": 17,
+      "w": 265,
+      "h": 261
     },
     "generator": "scripts/sprites.mjs"
   },
@@ -30,112 +30,112 @@
       "y": 0,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "1": {
       "x": 314,
       "y": 0,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "2": {
       "x": 627,
       "y": 0,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "3": {
       "x": 941,
       "y": 0,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "4": {
       "x": 0,
       "y": 314,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "5": {
       "x": 314,
       "y": 314,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "6": {
       "x": 627,
       "y": 314,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "7": {
       "x": 941,
       "y": 314,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "8": {
       "x": 0,
       "y": 627,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "9": {
       "x": 314,
       "y": 627,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "10": {
       "x": 627,
       "y": 627,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "11": {
       "x": 941,
       "y": 627,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "12": {
       "x": 0,
       "y": 941,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "13": {
       "x": 314,
       "y": 941,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "14": {
       "x": 627,
       "y": 941,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     },
     "15": {
       "x": 941,
       "y": 941,
       "w": 313,
       "h": 313,
-      "duration": 170
+      "duration": 100
     }
   },
   "animations": {
