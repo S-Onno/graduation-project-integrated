@@ -18,6 +18,7 @@ export interface Task {
   is_done: boolean
   done_at?: string | null // 完了した日時
   created_at: string
+  tag_ids: string[] // 付いているタグの id(src/lib/tags.ts)
 }
 
 // タスクを作るとき・編集するときに送る内容
@@ -26,6 +27,7 @@ export interface TaskInput {
   description: string
   dueDate: string // 空文字なら期限なし
   priority: PriorityValue
+  tagIds: string[]
 }
 
 // タスクを完了したときに、育成中の動物に起きたこと(PATCH /api/tasks/[id]/complete の結果)

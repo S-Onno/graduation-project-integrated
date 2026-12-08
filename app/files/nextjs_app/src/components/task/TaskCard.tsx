@@ -2,6 +2,8 @@
 
 import type { Task } from '@/lib/tasks'
 import { Icon } from '@/components/ui/Icon'
+import { TagChips } from '@/components/task/TagChip'
+import { useTasksContext } from '@/components/task/TasksContext'
 
 const PRIORITY_CLASS: Record<string, string> = {
   HIGH: ' priority-high',
@@ -19,6 +21,7 @@ interface Props {
 }
 
 export function TaskCard({ task, onComplete, onDelete, onEdit, onOpen }: Props) {
+  const { tagById } = useTasksContext()
   const isOverdue = !task.is_done && !!task.due_date && new Date(task.due_date) < new Date()
 
   const isAllDay = !!task.due_date &&
@@ -71,11 +74,14 @@ export function TaskCard({ task, onComplete, onDelete, onEdit, onOpen }: Props) 
         {task.description && (
           <p className="tl-item-desc">{task.description}</p>
         )}
-        {dueDateText && (
-          <div>
-            <span className={`tl-due-pill${isOverdue ? ' overdue' : ''}${isAllDay ? ' allday' : ''}`}>
-              {dueDateText}{isOverdue && '（期限切れ）'}
-            </span>
+        {(dueDateText || task.tag_ids?.length > 0) && (
+          <div className="tl-item-meta">
+            {dueDateText && (
+              <span className={`tl-due-pill${isOverdue ? ' overdue' : ''}${isAllDay ? ' allday' : ''}`}>
+                {dueDateText}{isOverdue && '（期限切れ）'}
+              </span>
+            )}
+            <TagChips tagIds={task.tag_ids ?? []} tagById={tagById} />
           </div>
         )}
       </div>

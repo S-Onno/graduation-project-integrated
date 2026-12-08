@@ -1051,3 +1051,76 @@ body {
 @media (max-width: 768px) {
   .pomo-mini-bar .pomo-mini-mode { display: none; }
 }
+
+/* ==========================================================================
+   タスクのタグ(ジャンル分け)
+   札は、タグの色の文字と淡い背景。色は src/lib/tags.ts の TAG_COLORS
+   ========================================================================== */
+.tag-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.tag-chip {
+  display: inline-flex; align-items: center; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid; border-radius: 99px; font-weight: 700; line-height: 1.4;
+}
+.tag-chip-sm { font-size: 11px; padding: 0 8px; }
+.tag-chip-md { font-size: 13px; padding: 2px 10px; }
+/* カードの期限とタグを横に並べる */
+.tl-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.tl-item-meta .tl-due-pill { margin-top: 0; }
+
+/* フォームでタグを選ぶ */
+.tag-picker-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-pick {
+  min-height: 36px; padding: 4px 12px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 700;
+  border: 2px solid; border-radius: 99px; background: transparent;
+}
+.tag-pick:disabled { opacity: 0.4; cursor: not-allowed; }
+.tag-pick-add { color: var(--zoo-text-sub); border-style: dashed; border-color: var(--c-line-strong); }
+.tag-picker-new { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.tag-picker-new .tl-input { flex: 1; min-width: 0; }
+.tag-picker-new button { min-height: 40px; white-space: nowrap; }
+.tag-picker-error { margin-top: 6px; font-size: 12px; color: var(--c-red); }
+.tag-picker-note { margin-top: 6px; font-size: 12px; color: var(--zoo-text-muted); }
+
+/* サイドバーのタグの一覧 */
+.tag-nav { margin-bottom: 12px; }
+.tag-nav-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
+.tag-nav-title { font-size: 12px; font-weight: 700; color: var(--zoo-text-sub); }
+.tag-nav-edit {
+  font-family: inherit; font-size: 12px; color: var(--zoo-text-muted); background: none; border: none; cursor: pointer;
+  padding: 4px 2px; text-decoration: underline; text-underline-offset: 2px;
+}
+.tag-nav-edit:hover { color: var(--zoo-text); }
+.tag-nav-list { list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; }
+.tag-nav-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 10px;
+  font-family: inherit; font-size: 14px; color: var(--zoo-text-sub); text-align: left; cursor: pointer;
+  background: transparent; border: 2px solid transparent; border-radius: var(--zoo-radius);
+}
+.tag-nav-item:hover { background: var(--zoo-bg-hover); }
+.tag-nav-item.active { background: var(--cream); color: var(--zoo-text); font-weight: 700; border-color: var(--wood); box-shadow: 2px 2px 0 var(--wood); }
+.tag-nav-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.tag-nav-dot.all { background: transparent; border: 2px solid var(--zoo-text-muted); }
+.tag-nav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-nav-count { font-family: var(--font-dot); font-size: 12px; color: var(--zoo-text-muted); }
+
+/* タグの編集(ポップアップ) */
+.tag-manager { max-width: 480px; }
+.tag-rows { list-style: none; display: flex; flex-direction: column; gap: 8px; max-height: 50dvh; overflow-y: auto; margin-bottom: 12px; }
+.tag-row-main { display: flex; align-items: center; gap: 8px; }
+.tag-color-btn { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--cream); box-shadow: 0 0 0 2px var(--zoo-border); cursor: pointer; }
+.tag-row-name { flex: 1; min-width: 0; }
+.tag-row-count { flex: none; font-family: var(--font-dot); font-size: 12px; color: var(--zoo-text-muted); min-width: 3em; text-align: right; }
+.tag-row-delete, .tag-row-confirm button { min-height: 40px; white-space: nowrap; }
+.tag-row-confirm { display: inline-flex; gap: 4px; }
+.tag-row-delete-yes { color: var(--c-red); border-color: var(--c-red); }
+.tag-row-note { margin: 4px 0 0 40px; font-size: 12px; color: var(--c-red); }
+.tag-palette { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0 40px; }
+.tag-palette-btn { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--cream); box-shadow: 0 0 0 2px var(--zoo-border); cursor: pointer; }
+.tag-palette-btn.on { box-shadow: 0 0 0 3px var(--zoo-text); }
+.tag-add-row { display: flex; gap: 8px; }
+.tag-add-row .tl-input { flex: 1; min-width: 0; }
+.tag-add-row button { min-height: 44px; white-space: nowrap; }
+@media (max-width: 400px) {
+  .tag-row-count { display: none; }
+  .tag-row-note, .tag-palette { margin-left: 0; }
+}

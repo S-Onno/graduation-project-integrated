@@ -36,6 +36,12 @@ export function matchesQuery(task: Task, words: string[]): boolean {
 }
 
 // 検索の言葉に合うタスクだけを返す(言葉が空なら、すべて)
+// タグで絞り込む(tagId が null なら、すべて)
+export function filterByTag(tasks: Task[], tagId: string | null): Task[] {
+  if (!tagId) return tasks
+  return tasks.filter((t) => t.tag_ids?.includes(tagId))
+}
+
 export function filterTasks(tasks: Task[], query: string): Task[] {
   const words = parseQuery(query)
   if (words.length === 0) return tasks
