@@ -6,6 +6,7 @@ import { Calendar } from '@/components/ui/calendar'
 import { format } from 'date-fns'
 import { ja } from 'date-fns/locale'
 import type { PriorityValue, Task } from '@/lib/tasks'
+import { TagPicker } from '@/components/task/TagPicker'
 
 const PRIORITY_OPTIONS: { value: PriorityValue; label: string; color: string; bg: string }[] = [
   { value: 'NONE', label: 'なし', color: '#a8916f', bg: '#f8eed8' },
@@ -14,13 +15,13 @@ const PRIORITY_OPTIONS: { value: PriorityValue; label: string; color: string; bg
   { value: 'LOW', label: '低', color: '#4f7fa8', bg: '#e6eef6' },
 ]
 
-export type EditingTask = Pick<Task, 'id' | 'title' | 'description' | 'due_date' | 'priority'>
+export type EditingTask = Pick<Task, 'id' | 'title' | 'description' | 'due_date' | 'priority' | 'tag_ids'>
 
 interface Props {
   // 追加モード
-  onAdd?: (title: string, description: string, dueDate: string, priority: PriorityValue) => Promise<void>
+  onAdd?: (title: string, description: string, dueDate: string, priority: PriorityValue, tagIds: string[]) => Promise<void>
   // 編集モード
-  onEdit?: (title: string, description: string, dueDate: string, priority: PriorityValue) => Promise<void>
+  onEdit?: (title: string, description: string, dueDate: string, priority: PriorityValue, tagIds: string[]) => Promise<void>
   // 編集対象タスク（編集モード時に渡す）
   editingTask?: EditingTask
   // 追加モードで、最初から入れておく期限の日(終日として入れる。カレンダーから追加するとき)
@@ -46,6 +47,7 @@ export function TaskForm({ onAdd, onEdit, editingTask, defaultDate, onClose }: P
   const [showCalendar, setShowCalendar] = useState(false)
   const [isAllDay, setIsAllDay] = useState(initialIsAllDay)
   const [priority, setPriority] = useState<PriorityValue>(editingTask?.priority ?? 'NONE')
+  const [tagIds, setTagIds] = useState<string[]>(editingTask?.tag_ids ?? [])
   const [loading, setLoading] = useState(false)
 
   const buildDueDate = (): string => {
@@ -70,9 +72,9 @@ export function TaskForm({ onAdd, onEdit, editingTask, defaultDate, onClose }: P
     if (!title.trim()) return
     setLoading(true)
     if (isEditing) {
-      await onEdit?.(title.trim(), description.trim(), buildDueDate(), priority)
+      await onEdit?.(title.trim(), description.trim(), buildDueDate(), priority, tagIds)
     } else {
-      await onAdd?.(title.trim(), description.trim(), buildDueDate(), priority)
+      await onAdd?.(title.trim(), description.trim(), buildDueDate(), priority, tagIds)
       setTitle('')
       setDescription('')
       setSelectedDate(undefined)
@@ -80,6 +82,7 @@ export function TaskForm({ onAdd, onEdit, editingTask, defaultDate, onClose }: P
       setSelectedMinute('59')
       setIsAllDay(false)
       setPriority('NONE')
+      setTagIds([])
     }
     setLoading(false)
     onClose()
@@ -136,6 +139,12 @@ export function TaskForm({ onAdd, onEdit, editingTask, defaultDate, onClose }: P
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* タグ */}
+          <div className="tl-group">
+            <label className="tl-label">タグ（任意・いくつでも）</label>
+            <TagPicker selected={tagIds} onChange={setTagIds} />
           </div>
 
           {/* 期限日時 */}

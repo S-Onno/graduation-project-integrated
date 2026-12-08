@@ -3,17 +3,20 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTasks } from '@/hooks/useTasks'
+import { useTags } from '@/hooks/useTags'
 import { TaskForm } from '@/components/task/TaskForm'
 import { TaskDetail } from '@/components/task/TaskDetail'
-import { filterTasks } from '@/lib/taskFilters'
+import { filterByTag, filterTasks } from '@/lib/taskFilters'
 import { findAreaDef } from '@/lib/zooAreas'
 import type { AreaType } from '@/lib/zooAreas'
 import type { CompleteResult, PriorityValue, Task } from '@/lib/tasks'
+import type { Tag, TagColor } from '@/lib/tags'
 
 /* ============================================================
  * タスク画面の共通の状態
  *
- * タスクの一覧と操作(完了・削除・追加・編集)、検索の言葉を、タスク画面の各ビューで共有する。
+ * タスクの一覧と操作(完了・削除・追加・編集)、検索の言葉、タグとタグでの絞り込みを、
+ * タスク画面の各ビューで共有する。
  * 入力フォームと通知もここで表示する。
  *
  * 完了と削除は、すぐに画面に反映し、UNDO_MS の間「元に戻す」を出す。
@@ -42,9 +45,16 @@ interface PendingAction {
 
 interface TasksContextValue {
   tasks: Task[] // すべてのタスク
-  visibleTasks: Task[] // 検索に合うタスク(検索していなければ、すべて)
+  visibleTasks: Task[] // 検索とタグの絞り込みに合うタスク(どちらもしていなければ、すべて)
   query: string // 検索の言葉
   setQuery: (query: string) => void
+  tags: Tag[] // 自分のタグ(並び順)
+  tagById: Map<string, Tag>
+  tagFilter: string | null // 絞り込んでいるタグ(null なら、すべて)
+  setTagFilter: (tagId: string | null) => void
+  createTag: (name: string, color?: TagColor) => Promise<{ tag?: Tag; error?: string }>
+  updateTag: (id: string, patch: { name?: string; color?: TagColor }) => Promise<string | null> // 失敗したらエラーの文
+  deleteTag: (id: string) => Promise<string | null>
   complete: (id: string) => void
   remove: (id: string) => void
   openAdd: (date?: Date) => void // date を渡すと、その日(終日)を期限に入れた状態で開く
@@ -73,6 +83,7 @@ export function TasksProvider({
 }) {
   const {
     tasks,
+    reload,
     add,
     update,
     setDoneLocally,
@@ -81,6 +92,8 @@ export function TasksProvider({
     completeOnServer,
     removeOnServer,
   } = useTasks(enabled)
+  const { tags, createTag, updateTag, deleteTag: deleteTagOnServer } = useTags(enabled)
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [addDate, setAddDate] = useState<Date | undefined>(undefined)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
@@ -249,17 +262,31 @@ export function TasksProvider({
   }
 
   // 追加・編集の前に、待っている操作を保存しておく(一覧を読み直したときに、消したタスクが戻らないように)
-  const handleAdd = async (title: string, description: string, dueDate: string, priority: PriorityValue) => {
+  const handleAdd = async (title: string, description: string, dueDate: string, priority: PriorityValue, tagIds: string[]) => {
     await flushPending()
-    await add({ title, description, dueDate, priority })
+    await add({ title, description, dueDate, priority, tagIds })
   }
 
-  const handleEdit = async (title: string, description: string, dueDate: string, priority: PriorityValue) => {
+  const handleEdit = async (title: string, description: string, dueDate: string, priority: PriorityValue, tagIds: string[]) => {
     if (!editingTask) return
     await flushPending()
-    const ok = await update(editingTask.id, { title, description, dueDate, priority })
+    const ok = await update(editingTask.id, { title, description, dueDate, priority, tagIds })
     if (ok) setEditingTask(null)
   }
+
+  // タグを消したら、タスクを読み直す(付いていたタグが外れるため)。絞り込み中のタグなら、絞り込みもやめる
+  const deleteTag = async (id: string) => {
+    const error = await deleteTagOnServer(id)
+    if (error) return error
+    if (tagFilter === id) setTagFilter(null)
+    await flushPending()
+    await reload()
+    return null
+  }
+
+  const tagById = new Map(tags.map((t) => [t.id, t]))
+  // 絞り込み中のタグが見つからなければ(消したあとなど)、すべてを出す
+  const activeTagFilter = tagFilter && tagById.has(tagFilter) ? tagFilter : null
 
   // 詳細は id で持ち、一覧から探して表示する(編集したら最新の内容が出る。削除したら閉じる)
   const detailTask = detailId ? tasks.find((t) => t.id === detailId) ?? null : null
@@ -267,9 +294,16 @@ export function TasksProvider({
 
   const value: TasksContextValue = {
     tasks,
-    visibleTasks: filterTasks(tasks, query),
+    visibleTasks: filterByTag(filterTasks(tasks, query), activeTagFilter),
     query,
     setQuery,
+    tags,
+    tagById,
+    tagFilter: activeTagFilter,
+    setTagFilter,
+    createTag,
+    updateTag,
+    deleteTag,
     complete,
     remove,
     openAdd: (date) => {
