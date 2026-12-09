@@ -150,7 +150,7 @@ export function TasksProvider({
       if (data.areaUnlocked) {
         // サーバーからは 'JUNGLE' のような種類が返るので、日本語のエリア名に直して出す
         const area = findAreaDef(data.areaUnlocked as AreaType)
-        const label = area ? `${area.emoji} ${area.name}` : data.areaUnlocked
+        const label = area ? area.name : data.areaUnlocked
         setTimeout(() => showInfo(`新しいエリア「${label}」が開園しました! 育成パネルで、次に迎えるエリアを選べます`), 1500)
       }
     },

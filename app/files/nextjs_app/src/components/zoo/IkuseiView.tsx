@@ -21,6 +21,10 @@ import type { SpriteSheet } from '@/lib/spriteSheet'
 import { isInsidePolygon } from '@/lib/zooWalk'
 import type { ImageSize, WalkPoint } from '@/lib/zooWalk'
 import { frameStyle, spriteWidth, useSpriteSheet } from '@/components/zoo/useSpriteSheet'
+import { AreaBadge, PixelIcon } from '@/components/zoo/GameIcon'
+
+// 絵が読み込めない動物の代わりに出す「?」のシルエット
+const PLACEHOLDER_IMAGE = '/assets/ui/mystery_animal.png'
 
 /* ============================================================
  * 育成パネル(タスク画面の右側 / 単独では /zoo/training)
@@ -91,7 +95,7 @@ const STAGE_LEVEL: Record<Stage, number> = { BABY: 1, CHILD: 2, ADULT: 3 }
 // 成長段階ごとの大きさ(舞台の横幅に対する%)。大きくなるほど、大きく表示する
 // 絵の 横×縦 の平方根がこの値になるようにする(元の画像の大きさや余白が違っても、そろって見える)
 const STAGE_SPRITE_SIZE: Record<Stage, number> = { BABY: 22, CHILD: 26, ADULT: 30 }
-const STAGE_EMOJI_SIZE: Record<Stage, number> = { BABY: 13, CHILD: 17, ADULT: 21 }
+const STAGE_PLACEHOLDER_SIZE: Record<Stage, number> = { BABY: 15, CHILD: 19, ADULT: 23 } // 「?」のシルエットの横幅(cqw)
 
 const WALK_SPEED = 9 // 歩く速さ(1秒あたり、舞台の横幅の何%か)
 const WALK_MIN_X = 18 // 歩ける範囲(舞台の横幅に対する%)
@@ -115,10 +119,6 @@ function spriteOf(name: string, stage: Stage) {
 function spriteSize(name: string, stage: Stage): number {
   const def = findAnimalDef(name)
   return STAGE_SPRITE_SIZE[stage] * (def?.trainingScale ?? def?.scale ?? 1)
-}
-
-function animalEmoji(name: string): string {
-  return findAnimalDef(name)?.emoji ?? '🐾'
 }
 
 function randomBetween(min: number, max: number): number {
@@ -406,14 +406,15 @@ function AnimalWalker({
           ) : sheetState.status === 'loading' ? (
             <div style={{ width: `${size}cqw`, aspectRatio: '1 / 1' }} />
           ) : (
-            <span
-              className="ik-emoji"
-              style={{ fontSize: `${STAGE_EMOJI_SIZE[stage]}cqw` }}
-              role="img"
-              aria-label={`${name}(${STAGE_LABEL[stage]})`}
-            >
-              {animalEmoji(name)}
-            </span>
+            // 絵が読み込めないときは、「?」のシルエット
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              className="ik-placeholder"
+              src={PLACEHOLDER_IMAGE}
+              style={{ width: `${STAGE_PLACEHOLDER_SIZE[stage]}cqw` }}
+              alt={`${name}(${STAGE_LABEL[stage]})`}
+              draggable={false}
+            />
           )}
         </div>
       </div>
@@ -421,27 +422,30 @@ function AnimalWalker({
 
       {celebration && (
         <>
-          <span className="ik-sparkle ik-sparkle-1" aria-hidden="true">✦</span>
-          <span className="ik-sparkle ik-sparkle-2" aria-hidden="true">✦</span>
-          <span className="ik-sparkle ik-sparkle-3" aria-hidden="true">★</span>
+          <span className="ik-sparkle ik-sparkle-1">
+            <PixelIcon name="sparkle" size={20} />
+          </span>
+          <span className="ik-sparkle ik-sparkle-2">
+            <PixelIcon name="sparkle" size={20} />
+          </span>
+          <span className="ik-sparkle ik-sparkle-3">
+            <PixelIcon name="star" size={20} />
+          </span>
         </>
       )}
     </div>
   )
 }
 
-// 一覧に出す、小さな動物のアイコン(大人のスプライトの最初のコマ。なければ絵文字)
+// 一覧に出す、小さな動物のアイコン(スプライトの最初のコマ。読み込めなければ「?」のシルエット)
 function AnimalThumb({ name, stage }: { name: string; stage: Stage }) {
   const sheetState = useSpriteSheet(spriteOf(name, stage)?.walk)
   if (sheetState.status === 'ready') {
     const { sheet } = sheetState
     return <div className="ik-thumb ik-sprite" style={frameStyle(sheet, sheet.frames[0])} aria-hidden="true" />
   }
-  return (
-    <span className="ik-thumb ik-thumb-emoji" aria-hidden="true">
-      {animalEmoji(name)}
-    </span>
-  )
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="ik-thumb ik-thumb-placeholder" src={PLACEHOLDER_IMAGE} alt="" aria-hidden="true" draggable={false} />
 }
 
 // ===== 育成パネル本体 =====
@@ -608,11 +612,16 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
   const currentArea: AreaType = unlockedTypes[unlockedTypes.length - 1] ?? FIRST_AREA
   const nextArea: AreaType | null = AREA_ORDER[AREA_ORDER.indexOf(currentArea) + 1] ?? null
   const adultsInCurrent = countAdultSpecies(list, currentArea) // 大人まで育てた種類の数
-  const areaLabel = (type: AreaType): string => {
-    const def = findAreaDef(type)
-    const name = areas.find((a) => a.area_type === type)?.name ?? def?.name ?? type
-    return `${def?.emoji ?? ''}${name}`
-  }
+  // エリアの名前(DB の名前があればそれを使う)
+  const areaName = (type: AreaType): string =>
+    areas.find((a) => a.area_type === type)?.name ?? findAreaDef(type)?.name ?? type
+  // エリアの印(背景を丸く切り取った絵)と名前
+  const areaLabel = (type: AreaType, badgeSize = 14) => (
+    <span className="ik-area-label">
+      <AreaBadge type={type} size={badgeSize} />
+      {areaName(type)}
+    </span>
+  )
 
   // 次の赤ちゃんを迎えるエリア(サーバーの src/lib/game.ts と同じ決め方)。null なら全エリアが満員で、もう来ない
   const animalCounts = countAnimalsByArea(list)
@@ -635,15 +644,15 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
       {/* ===== 見出し(木の看板) ===== */}
       <header className="ik-head">
         <h2 className="ik-title">
-          <span aria-hidden="true">🐣</span> 育成中の動物
+          <PixelIcon name="egg" size={22} /> 育成中の動物
         </h2>
         {onClose ? (
           <button className="ik-btn ik-close" onClick={onClose} aria-label="育成パネルを閉じる">
-            ✕
+            <PixelIcon name="close" size={14} />
           </button>
         ) : (
           <Link href="/zoo/map" className="ik-head-link">
-            動物園へ →
+            動物園へ <PixelIcon name="arrow" size={12} />
           </Link>
         )}
       </header>
@@ -707,7 +716,7 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
             <p className="ik-stars" aria-label={`大人まで育てた種類 ${adultsInCurrent} / ${SPECIES_PER_AREA}`}>
               {Array.from({ length: SPECIES_PER_AREA }, (_, i) => (
                 <span key={i} className={i < adultsInCurrent ? 'on' : ''}>
-                  ★
+                  <PixelIcon name="star" size={16} />
                 </span>
               ))}
             </p>
@@ -793,7 +802,9 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
                   onClick={() => handleChooseArea(type)}
                   disabled={!unlocked || full || selected || choosingArea}
                 >
-                  <span className="ik-area-choice-name">{unlocked ? areaLabel(type) : '🔒'}</span>
+                  <span className="ik-area-choice-name">
+                    {unlocked ? areaLabel(type, 16) : <PixelIcon name="lock" size={18} label="まだ開園していません" />}
+                  </span>
                   {unlocked && (
                     <span className="ik-area-choice-count">
                       {animalCount}/{MAX_ANIMALS_PER_AREA}
@@ -809,7 +820,8 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
       {/* ===== タスク画面: 送れる大人がいるときだけ、動物園の育成パネルへの案内を出す ===== */}
       {!inZoo && waitingCount > 0 && (
         <Link href="/zoo/training" className="ik-adult-notice">
-          🐾 大人になった動物が <strong>{waitingCount}</strong> 匹います → 動物園で見る
+          <PixelIcon name="paw" size={16} /> 大人になった動物が <strong>{waitingCount}</strong> 匹います{' '}
+          <PixelIcon name="arrow" size={11} /> 動物園で見る
         </Link>
       )}
 
@@ -830,7 +842,9 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
                 </div>
                 {a.is_placed && a.zooPlacement ? (
                   <div className="ik-placed-box">
-                    <span className="ik-placed">✓ 動物園にいます</span>
+                    <span className="ik-placed">
+                    <PixelIcon name="check" size={12} /> 動物園にいます
+                  </span>
                     {/* 動物園に出す姿(見た目だけ。成長段階は大人のまま) */}
                     <div className="ik-stage-pick" role="radiogroup" aria-label={`${a.animal.name}の動物園での姿`}>
                       {(['BABY', 'CHILD', 'ADULT'] as const).map((stage) => {
@@ -851,7 +865,9 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
                     </div>
                   </div>
                 ) : a.is_placed ? (
-                  <span className="ik-placed">✓ 動物園にいます</span>
+                  <span className="ik-placed">
+                    <PixelIcon name="check" size={12} /> 動物園にいます
+                  </span>
                 ) : (
                   <button className="ik-btn ik-btn-go" onClick={() => handlePlace(a)} disabled={placingId !== null}>
                     {placingId === a.id ? '送っています…' : '動物園へ送る'}
@@ -980,12 +996,14 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
           background-repeat: no-repeat;
           image-rendering: pixelated;
         }
-        .ik-emoji {
+        .ik-placeholder {
           display: block;
-          line-height: 1;
+          height: auto;
+          opacity: 0.8;
           transform-origin: center bottom;
+          image-rendering: pixelated;
         }
-        .ik-walker.walking .ik-emoji {
+        .ik-walker.walking .ik-placeholder {
           animation: ik-step 0.4s steps(2) infinite;
         }
         .ik-shadow {
@@ -1212,13 +1230,20 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
           }
         }
         .ik-stars {
-          font-size: 15px;
-          letter-spacing: 2px;
-          color: #4a4f6e;
+          display: flex;
+          justify-content: flex-end;
+          gap: 3px;
+          margin: 2px 0;
+        }
+        /* まだ大人にしていない種類の星は、灰色で薄くする */
+        .ik-stars span {
+          display: inline-flex;
+          filter: grayscale(1) brightness(0.6);
+          opacity: 0.6;
         }
         .ik-stars .on {
-          color: #ffd84a;
-          text-shadow: 1px 1px 0 #0b0d17;
+          filter: none;
+          opacity: 1;
         }
 
         /* 成長ゲージ */
@@ -1515,10 +1540,15 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
           width: 40px;
           flex-shrink: 0;
         }
-        .ik-thumb-emoji {
-          font-size: 28px;
-          line-height: 40px;
-          text-align: center;
+        .ik-thumb-placeholder {
+          height: auto;
+          opacity: 0.8;
+          image-rendering: pixelated;
+        }
+        .ik-area-label {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
         }
         .ik-adult-text {
           flex: 1;
@@ -1584,7 +1614,7 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
 
         /* 動きを減らす設定の人には、アニメーションを止める */
         @media (prefers-reduced-motion: reduce) {
-          .ik-walker.walking .ik-emoji,
+          .ik-walker.walking .ik-placeholder,
           .ik-hop,
           .ik-plus,
           .ik-pillar,

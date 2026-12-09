@@ -39,7 +39,6 @@ export interface SpriteDef {
 
 export interface AnimalDef {
   name: string
-  emoji: string
   slug?: string // スプライトのフォルダ名(public/sprites/animals/<slug>/)
   scale?: number // 大きさの倍率(1 が標準)。ゾウを大きめにする、などの調整用
   trainingScale?: number // 育成パネルだけの大きさの倍率。なければ scale を使う(1匹だけを大きく見せる画面なので、別に決められる)
@@ -52,7 +51,6 @@ export interface AnimalDef {
 export interface AreaDef {
   type: AreaType
   name: string
-  emoji: string
   unlockHint: string
   wallpaper?: string // 壁紙の画像。なければ fallback の色を使う
   wallpaperSize?: ImageSize // 壁紙の画像の大きさ(px)。wallpaper を指定するときは必須
@@ -61,7 +59,36 @@ export interface AreaDef {
   trainingGroundY?: number // 育成パネルで、足元を置く高さ(壁紙の上から%)。なければ TRAINING_GROUND_Y
   fallback: string // 壁紙がないエリア用の背景(CSSのグラデーション)
   sunbeams?: boolean // PixiJS 版で、木漏れ日の演出を出す
+  portrait?: PortraitView // 縦長の画面用の背景(スマホなど)。なければ、縦長の画面でも横の背景を使う
   animals: AnimalDef[]
+}
+
+// 縦長の画面用の背景と範囲(どれも、縦の背景に対する%)
+export interface PortraitView {
+  wallpaper: string
+  wallpaperSize: ImageSize
+  walkArea: WalkPoint[]
+  waterArea?: WalkPoint[]
+}
+
+// 縦長の画面に合わせた設定を返す(縦の背景があれば、背景・大きさ・歩ける範囲・水の範囲を差し替える)
+// 動物園の画面で、スマホ用の並べ方(幅599px以下、または縦長の画面)のときに使う
+// (同じエリアには同じ物を返す。毎回作り直すと、動物園の PixiJS の画面も作り直しになるため)
+const portraitDefs = new Map<AreaType, AreaDef>()
+export function areaForView(def: AreaDef, portrait: boolean): AreaDef {
+  if (!portrait || !def.portrait) return def
+  const cached = portraitDefs.get(def.type)
+  if (cached) return cached
+  const view = def.portrait
+  const made: AreaDef = {
+    ...def,
+    wallpaper: view.wallpaper,
+    wallpaperSize: view.wallpaperSize,
+    walkArea: view.walkArea,
+    waterArea: view.waterArea,
+  }
+  portraitDefs.set(def.type, made)
+  return made
 }
 
 // ===== エリアが開園する順番(サーバーの src/lib/game.ts でも使う) =====
@@ -113,7 +140,7 @@ export function countAdultSpecies(
 // 動物園での動物の大きさ(px)。絵の 横×縦 の平方根がこの値になるように拡大・縮小する
 // (元の画像の大きさは 128px〜335px とばらばらなので、倍率ではなく、表示する大きさで決める)
 export const ZOO_SPRITE_SIZE = 130
-export const EMOJI_BOX = 96 // 絵文字で表示するときの大きさ(px)
+export const PLACEHOLDER_BOX = 96 // 絵が読み込めない動物を「?」のシルエットで表示するときの大きさ(px)
 // 動物園に出す姿(育成パネルで選ぶ。ZooPlacement.display_stage)ごとの大きさ。大人を1とする
 export const ZOO_STAGE_SCALE: Record<Stage, number> = { BABY: 0.6, CHILD: 0.8, ADULT: 1 }
 export const WALK_SPEED_PX = 60 // 歩く速さ(1秒あたりのpx)
@@ -154,11 +181,10 @@ function spritesFor(slug: string): Partial<Record<Stage, SpriteDef>> {
 // 動物の定義を作る(slug のフォルダにあるスプライトを自動で登録する)
 function animal(
   name: string,
-  emoji: string,
   slug: string,
   options: { scale?: number; trainingScale?: number } = {},
 ): AnimalDef {
-  return { name, emoji, slug, scale: options.scale, trainingScale: options.trainingScale, sprites: spritesFor(slug) }
+  return { name, slug, scale: options.scale, trainingScale: options.trainingScale, sprites: spritesFor(slug) }
 }
 
 // 育成パネルで、足元を置く高さの標準(壁紙の上から%)。
@@ -179,7 +205,6 @@ export const AREA_DEFS: AreaDef[] = [
     type: 'SAVANNA',
     sunbeams: true,
     name: 'サバンナ',
-    emoji: '🌵',
     unlockHint: '最初から開園しています',
     wallpaper: '/assets/areas/savanna/background.png',
     wallpaperSize: { w: 1376, h: 768 },
@@ -205,17 +230,39 @@ export const AREA_DEFS: AreaDef[] = [
       { x: 2.2, y: 65.8 },
     ],
     fallback: 'linear-gradient(#9fd4ff 0%, #9fd4ff 15%, #e7c867 15%, #d9b04a 100%)',
+    portrait: {
+      wallpaper: '/assets/areas/savanna/background-portrait.jpg',
+      wallpaperSize: { w: 768, h: 1376 },
+      // 真ん中の広場と、下へ続く道(木・茂み・岩を避ける。左上から時計回り)
+      walkArea: [
+        { x: 8, y: 43 },
+        { x: 30, y: 41 },
+        { x: 55, y: 40 },
+        { x: 76, y: 43 },
+        { x: 84, y: 50 },
+        { x: 86, y: 60 },
+        { x: 78, y: 66 },
+        { x: 70, y: 70 },
+        { x: 67, y: 80 },
+        { x: 65, y: 91 },
+        { x: 40, y: 92 },
+        { x: 37, y: 82 },
+        { x: 33, y: 72 },
+        { x: 20, y: 64 },
+        { x: 6, y: 61 },
+        { x: 4, y: 50 },
+      ],
+    },
     animals: [
-      animal('ライオン', '🦁', 'lion'),
-      animal('ゾウ', '🐘', 'elephant', { scale: 1.15 }),
-      animal('キリン', '🦒', 'giraffe', { scale: 1.1 }),
+      animal('ライオン', 'lion'),
+      animal('ゾウ', 'elephant', { scale: 1.2 }),
+      animal('キリン', 'giraffe', { scale: 1.2 }),
     ],
   },
   {
     type: 'JUNGLE',
     sunbeams: true,
     name: 'ジャングル',
-    emoji: '🌿',
     unlockHint: 'サバンナの3種を大人まで育てると開園',
     wallpaper: '/assets/areas/jungle/background.png',
     wallpaperSize: { w: 1376, h: 768 },
@@ -242,17 +289,36 @@ export const AREA_DEFS: AreaDef[] = [
       { x: 10, y: 55 },
     ],
     fallback: 'linear-gradient(#86d0a8 0%, #86d0a8 18%, #3f9b4a 18%, #2b6e34 100%)',
+    portrait: {
+      wallpaper: '/assets/areas/jungle/background-portrait.jpg',
+      wallpaperSize: { w: 768, h: 1376 },
+      // 下の岩・川・倒木より上の広場(左上から時計回り)
+      walkArea: [
+        { x: 6, y: 40 },
+        { x: 24, y: 37 },
+        { x: 45, y: 34 },
+        { x: 60, y: 38 },
+        { x: 85, y: 40 },
+        { x: 95, y: 43 },
+        { x: 95, y: 60 },
+        { x: 85, y: 64 },
+        { x: 70, y: 66 },
+        { x: 50, y: 66 },
+        { x: 30, y: 67 },
+        { x: 15, y: 66 },
+        { x: 5, y: 63 },
+      ],
+    },
     animals: [
-      animal('ゴリラ', '🦍', 'gorilla'),
+      animal('ゴリラ', 'gorilla', { scale: 1.05 }),
       // 絵の中の大きさがゴリラとほぼ同じなので、小さくする(動物園は約3分の1、育成パネルは少しだけ)
-      animal('オウム', '🦜', 'parrot', { scale: 0.33, trainingScale: 0.6 }),
-      animal('サル', '🐒', 'monkey'),
+      animal('オウム', 'parrot', { scale: 0.33, trainingScale: 0.6 }),
+      animal('サル', 'monkey', { scale: 0.75 }),
     ],
   },
   {
     type: 'SNOW',
     name: '雪',
-    emoji: '❄️',
     unlockHint: 'ジャングルの3種を大人まで育てると開園',
     wallpaper: '/assets/areas/snow/background.png',
     wallpaperSize: { w: 1376, h: 768 },
@@ -279,16 +345,38 @@ export const AREA_DEFS: AreaDef[] = [
       { x: 17, y: 52 },
     ],
     fallback: 'linear-gradient(#bfe3ff 0%, #bfe3ff 20%, #eaf4ff 20%, #cfe3f5 100%)',
+    portrait: {
+      wallpaper: '/assets/areas/snow/background-portrait.jpg',
+      wallpaperSize: { w: 768, h: 1376 },
+      // 真ん中の氷の島の上だけ(左上から時計回り)
+      walkArea: [
+        { x: 8, y: 42 },
+        { x: 15, y: 37 },
+        { x: 30, y: 34 },
+        { x: 45, y: 33 },
+        { x: 60, y: 33 },
+        { x: 75, y: 35 },
+        { x: 88, y: 39 },
+        { x: 94, y: 45 },
+        { x: 94, y: 53 },
+        { x: 88, y: 58 },
+        { x: 75, y: 61 },
+        { x: 60, y: 62 },
+        { x: 45, y: 62 },
+        { x: 30, y: 60 },
+        { x: 15, y: 57 },
+        { x: 6, y: 51 },
+      ],
+    },
     animals: [
-      animal('シロクマ', '🐻‍❄️', 'polar-bear'),
-      animal('ペンギン', '🐧', 'penguin'),
-      animal('アザラシ', '🦭', 'seal'),
+      animal('シロクマ', 'polar-bear', { scale: 1.1 }),
+      animal('ペンギン', 'penguin', { scale: 0.8 }),
+      animal('アザラシ', 'seal', { scale: 0.9 }),
     ],
   },
   {
     type: 'WATER',
     name: '水',
-    emoji: '🌊',
     unlockHint: '雪の3種を大人まで育てると開園',
     wallpaper: '/assets/areas/water/background.png',
     wallpaperSize: { w: 1376, h: 768 },
@@ -342,10 +430,52 @@ export const AREA_DEFS: AreaDef[] = [
       { x: 9, y: 44 },
     ],
     fallback: 'linear-gradient(#9fd4ff 0%, #9fd4ff 18%, #4f9fe0 18%, #2f6fb0 100%)',
+    portrait: {
+      wallpaper: '/assets/areas/water/background-portrait.jpg',
+      wallpaperSize: { w: 768, h: 1376 },
+      // 池のまわりの草地(木を避ける)。水の動物なので、池の中にも入れる(左上から時計回り)
+      walkArea: [
+        { x: 12, y: 32 },
+        { x: 40, y: 30 },
+        { x: 62, y: 30 },
+        { x: 85, y: 33 },
+        { x: 95, y: 40 },
+        { x: 96, y: 60 },
+        { x: 92, y: 68 },
+        { x: 80, y: 70 },
+        { x: 62, y: 72 },
+        { x: 60, y: 85 },
+        { x: 45, y: 90 },
+        { x: 20, y: 88 },
+        { x: 10, y: 82 },
+        { x: 10, y: 70 },
+        { x: 4, y: 58 },
+        { x: 4, y: 42 },
+      ],
+      // 池の水の部分(水際より少し内側)
+      waterArea: [
+        { x: 16, y: 44 },
+        { x: 24, y: 41 },
+        { x: 40, y: 40 },
+        { x: 60, y: 39.5 },
+        { x: 78, y: 41 },
+        { x: 88, y: 46 },
+        { x: 90, y: 51 },
+        { x: 86, y: 56 },
+        { x: 76, y: 60 },
+        { x: 60, y: 63 },
+        { x: 45, y: 63.5 },
+        { x: 30, y: 62 },
+        { x: 17, y: 59 },
+        { x: 14, y: 55 },
+        { x: 17, y: 50 },
+        { x: 15, y: 47 },
+      ],
+    },
     animals: [
-      animal('カバ', '🦛', 'hippo'),
-      animal('ワニ', '🐊', 'crocodile'), // 池(waterArea)の中では swim のスプライトで泳ぐ
-      animal('フラミンゴ', '🦩', 'flamingo'),
+      animal('カバ', 'hippo', { scale: 1.15 }),
+      animal('ワニ', 'crocodile'), // 池(waterArea)の中では swim のスプライトで泳ぐ
+      animal('フラミンゴ', 'flamingo', { scale: 0.95 }),
     ],
   },
 ]
@@ -365,7 +495,18 @@ export function findAnimalDef(name: string): AnimalDef | undefined {
 
 // 動物園(PixiJS)で歩かせる設定を作る。動物園にいるのは大人だが、出す姿(stage)は育成パネルで選べる。
 // 選んだ姿のスプライトがなければ、大人のスプライトを使う
+// その姿に特別な動き(飛ぶ・羽ばたくなど)の絵がないときは、ほかの段階の絵を借りる
+// (例: 大人のオウムは飛ぶ絵がないので、子供の飛ぶ絵・赤ちゃんの羽ばたく絵を使う)
+const BORROW_ORDER: Stage[] = ['CHILD', 'BABY', 'ADULT']
 export function zooAnimalDef(def: AnimalDef, stage: Stage = 'ADULT'): AnimalDef {
-  const sprite = def.sprites?.[stage] ?? def.sprites?.ADULT
+  const base = def.sprites?.[stage] ?? def.sprites?.ADULT
+  if (!base) return { ...def, zooSprite: base, zooStage: stage }
+  const specials = [...(base.specials ?? [])]
+  for (const motion of new Set(Object.values(SPECIAL_ACTIONS))) {
+    if (specials.some((s) => s.motion === motion)) continue
+    const borrowed = BORROW_ORDER.map((st) => def.sprites?.[st]?.specials?.find((s) => s.motion === motion)).find(Boolean)
+    if (borrowed) specials.push(borrowed)
+  }
+  const sprite = specials.length > 0 ? { ...base, specials } : base
   return { ...def, zooSprite: sprite, zooStage: stage }
 }

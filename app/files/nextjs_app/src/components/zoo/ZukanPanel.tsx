@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { AREA_DEFS, AREA_ORDER, findAnimalDef, findAreaDef } from '@/lib/zooAreas'
 import type { AreaType, Stage } from '@/lib/zooAreas'
 import { fitWidth, frameStyle, useSpriteSheet } from '@/components/zoo/useSpriteSheet'
+import { AreaBadge, PixelIcon } from '@/components/zoo/GameIcon'
+
+// 絵が読み込めない動物の代わりに出す「?」のシルエット
+const PLACEHOLDER_IMAGE = '/assets/ui/mystery_animal.png'
 
 /* ============================================================
  * 動物図鑑(動物園の画面の上に重ねて開く)
@@ -221,8 +225,9 @@ export function AnimalArt({
       .zk-sprite {
         background-repeat: no-repeat;
       }
-      .zk-emoji {
-        line-height: 1;
+      .zk-placeholder {
+        height: auto;
+        opacity: 0.8;
       }
       /* まだ育てていない段階: 同じ絵を真っ黒にしてシルエットにする */
       .zk-silhouette {
@@ -249,14 +254,15 @@ export function AnimalArt({
   return (
     <>
       {artStyle}
-      <span
-        className={`zk-art zk-emoji${discovered ? '' : ' zk-silhouette'}`}
-        style={{ fontSize: `${fit * 0.62}cqw` }}
-        role="img"
-        aria-label={label}
-      >
-        {findAnimalDef(name)?.emoji ?? '🐾'}
-      </span>
+      {/* 絵が読み込めないときは、「?」のシルエット */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        className="zk-art zk-placeholder"
+        src={PLACEHOLDER_IMAGE}
+        style={{ width: `${fit * 0.8}cqw` }}
+        alt={label}
+        draggable={false}
+      />
     </>
   )
 }
@@ -333,12 +339,14 @@ export function ZukanPanel({ userId, userAnimals, isUnlocked, areaName, initialA
       >
         {/* ===== 見出し ===== */}
         <header className="zk-head">
-          <h2 className="zk-title">📖 どうぶつ図鑑</h2>
+          <h2 className="zk-title">
+            <PixelIcon name="book" size={20} /> どうぶつ図鑑
+          </h2>
           <span className="zk-total">
             ぜんぶ {allDiscovered.length} / {TOTAL_ENTRIES}
           </span>
           <button className="zoo-btn zk-close" onClick={handleClose} aria-label="図鑑を閉じる">
-            ✕
+            <PixelIcon name="close" size={14} />
           </button>
         </header>
 
@@ -356,7 +364,9 @@ export function ZukanPanel({ userId, userAnimals, isUnlocked, areaName, initialA
                 className={`zk-tab${type === areaType ? ' current' : ''}${open ? '' : ' locked'}`}
                 onClick={() => handleTab(type)}
               >
-                <span className="zk-tab-icon">{open ? def.emoji : '🔒'}</span>
+                <span className="zk-tab-icon">
+                  {open ? <AreaBadge type={type} size={22} /> : <PixelIcon name="lock" size={20} label="まだ開園していません" />}
+                </span>
                 <span className="zk-tab-name">{areaName(type)}</span>
                 <span className="zk-tab-count">
                   {areaCount(type)}/{ENTRIES_PER_AREA}
@@ -371,7 +381,7 @@ export function ZukanPanel({ userId, userAnimals, isUnlocked, areaName, initialA
         <div className="zk-page">
           {!unlocked && (
             <p className="zk-locked">
-              🔒 まだ開園していません — {areaDef.unlockHint}
+              <PixelIcon name="lock" size={14} /> まだ開園していません — {areaDef.unlockHint}
             </p>
           )}
 
@@ -429,7 +439,7 @@ export function ZukanPanel({ userId, userAnimals, isUnlocked, areaName, initialA
               </span>
             )}
             <span className="zk-progress-text">
-              {areaDef.emoji} {areaName(areaType)} {areaCount(areaType)} / {ENTRIES_PER_AREA}
+              <AreaBadge type={areaType} size={16} /> {areaName(areaType)} {areaCount(areaType)} / {ENTRIES_PER_AREA}
             </span>
           </div>
         </div>
@@ -439,7 +449,7 @@ export function ZukanPanel({ userId, userAnimals, isUnlocked, areaName, initialA
           <div className="zk-detail-backdrop" onClick={() => setDetail(null)}>
             <div className="zoo-panel zk-detail" onClick={(e) => e.stopPropagation()}>
               <button className="zoo-btn zk-close" onClick={() => setDetail(null)} aria-label="詳しい画面を閉じる">
-                ✕
+                <PixelIcon name="close" size={14} />
               </button>
               <div className="zk-detail-stage" style={{ background: areaDef.fallback }}>
                 <AnimalArt key={`${detail.name}-${detail.stage}`} name={detail.name} stage={detail.stage} discovered playing fit={70} />
@@ -447,7 +457,7 @@ export function ZukanPanel({ userId, userAnimals, isUnlocked, areaName, initialA
               </div>
               <p className="zk-detail-name">{detail.name}</p>
               <p className="zk-detail-sub">
-                {areaDef.emoji} {areaName(areaType)}
+                <AreaBadge type={areaType} size={14} /> {areaName(areaType)}
               </p>
 
               {/* 段階の切り替え */}
@@ -564,8 +574,10 @@ export function ZukanPanel({ userId, userAnimals, isUnlocked, areaName, initialA
           box-shadow: inset -3px -3px 0 #4e5169;
         }
         .zk-tab-icon {
-          font-size: 20px;
-          line-height: 1;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          height: 24px;
         }
         .zk-tab-name {
           font-size: 12px;

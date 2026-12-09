@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
-import { FIRST_AREA } from '@/lib/zooAreas'
+import { ensureFirstArea } from '@/lib/game'
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
 
@@ -41,13 +41,8 @@ export async function POST(req: NextRequest) {
     data: { name: trimmedName || trimmedEmail.split('@')[0], email: trimmedEmail, password: hashed },
   })
 
-  // 最初のエリア(サバンナ)を開園する
-  const firstArea = await prisma.area.findUnique({ where: { area_type: FIRST_AREA } })
-  if (firstArea) {
-    await prisma.userArea.create({
-      data: { userId: user.id, area_type: FIRST_AREA, is_unlocked: true, unlocked_at: new Date() },
-    })
-  }
+  // 最初のエリア(サバンナ)を開園する(エリアの一覧が DB になくても、必ず開く)
+  await ensureFirstArea(prisma, user.id)
 
   return NextResponse.json({ id: user.id, email: user.email, name: user.name }, { status: 201 })
 }

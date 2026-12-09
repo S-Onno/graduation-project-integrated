@@ -882,7 +882,7 @@ body {
     text-align: center;
   }
   .rotate-notice-icon {
-    font-size: 48px;
+    display: inline-flex;
     animation: rotate-notice-turn 1.6s ease-in-out infinite;
   }
 }

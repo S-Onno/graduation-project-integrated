@@ -15,7 +15,7 @@
 import { AnimalStage } from '@/generated/prisma/client'
 import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from './prisma'
-import { AREA_ORDER, countAnimalsByArea, pickBabyArea } from './zooAreas'
+import { AREA_ORDER, FIRST_AREA, countAnimalsByArea, findAreaDef, pickBabyArea } from './zooAreas'
 import type { AreaType } from './zooAreas'
 
 type Db = Prisma.TransactionClient | typeof prisma
@@ -26,17 +26,47 @@ export function calcStage(taskCount: number): AnimalStage {
   return 'BABY'
 }
 
+// 最初のエリア(サバンナ)を、必ず開園にする。
+// エリアや動物の一覧(seed で入る)がまだ DB にないときは、src/lib/zooAreas.ts の内容で作る。
+// 新規登録・赤ちゃんを迎えるとき・エリアの一覧を読むときに呼ぶ
+// (seed より前に登録した、などでサバンナが開いていないアカウントも、ここで直る)
+// withAnimals: 動物の一覧もなければ作る。同時に呼ばれて二重に作らないよう、
+// タスク完了のロックの中で動く acquireNewAnimal だけが true にする
+export async function ensureFirstArea(db: Db, userId: string, withAnimals = false): Promise<void> {
+  const def = findAreaDef(FIRST_AREA)
+  await db.area.upsert({
+    where: { area_type: FIRST_AREA },
+    update: {},
+    create: { area_type: FIRST_AREA, name: def?.name ?? 'サバンナ', order: AREA_ORDER.indexOf(FIRST_AREA) + 1 },
+  })
+  if (withAnimals && def && (await db.animal.count({ where: { area_type: FIRST_AREA } })) === 0) {
+    await db.animal.createMany({ data: def.animals.map((a) => ({ name: a.name, area_type: FIRST_AREA })) })
+  }
+  const userArea = await db.userArea.findUnique({ where: { userId_area_type: { userId, area_type: FIRST_AREA } } })
+  if (userArea?.is_unlocked) return
+  await db.userArea.upsert({
+    where: { userId_area_type: { userId, area_type: FIRST_AREA } },
+    update: { is_unlocked: true, unlocked_at: new Date() },
+    create: { userId, area_type: FIRST_AREA, is_unlocked: true, unlocked_at: new Date() },
+  })
+}
+
 // 新しい赤ちゃんを迎える。迎えた動物を返す(迎えられなかったときは null)
+// 最初の1匹は、必ず最初のエリア(サバンナ)から迎える
 // どのエリアから迎えるかは pickBabyArea(src/lib/zooAreas.ts)で決める。
 // 1エリアに迎えられるのは MAX_ANIMALS_PER_AREA 匹まで。全エリアが満員なら迎えない
 export async function acquireNewAnimal(db: Db, userId: string) {
+  await ensureFirstArea(db, userId, true)
   const [unlockedAreas, user, ownedAll] = await Promise.all([
     db.userArea.findMany({ where: { userId, is_unlocked: true } }),
     db.user.findUnique({ where: { id: userId }, select: { next_area_type: true } }),
     db.userAnimal.findMany({ where: { userId }, select: { animalId: true, animal: { select: { area_type: true } } } }),
   ])
   const unlockedTypes = unlockedAreas.map((a) => a.area_type as AreaType)
-  const area = pickBabyArea(unlockedTypes, countAnimalsByArea(ownedAll), (user?.next_area_type as AreaType) ?? null)
+  const area =
+    ownedAll.length === 0
+      ? FIRST_AREA // 最初の1匹は、選んだエリアに関係なくサバンナから
+      : pickBabyArea(unlockedTypes, countAnimalsByArea(ownedAll), (user?.next_area_type as AreaType) ?? null)
   if (!area) return null
   const animals = await db.animal.findMany({ where: { area_type: area } })
   if (animals.length === 0) return null

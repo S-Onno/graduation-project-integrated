@@ -3,12 +3,16 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { countAnimalsByArea } from '@/lib/zooAreas'
+import { ensureFirstArea } from '@/lib/game'
 import type { AreaType } from '@/lib/zooAreas'
 
 // エリアの一覧。ユーザーごとに、開園しているか・迎えた動物の数・次の赤ちゃんを迎えるエリアに選んでいるか、を付ける
 export async function GET() {
   const session = await getServerSession(authOptions)
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  // サバンナが開いていないアカウントは、ここで開園にする(登録のときに開けなかった場合の直し)
+  await ensureFirstArea(prisma, session.user.id)
 
   const [areas, userAreas, user, userAnimals] = await Promise.all([
     prisma.area.findMany({ orderBy: { order: 'asc' } }),
