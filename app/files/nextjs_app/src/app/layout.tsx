@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import './globals.css'
 import { SessionProvider } from '@/components/SessionProvider'
 import { PomodoroProvider } from '@/components/pomodoro/PomodoroContext'
+import { PixelIcon } from '@/components/zoo/GameIcon'
 
 export const metadata: Metadata = {
   title: 'タスク×動物園育成アプリ',
@@ -18,7 +19,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </SessionProvider>
         {/* スマホを横にしたときだけ出す(縦向きだけに対応するため。CSS は globals.css) */}
         <div className="rotate-notice" role="alert">
-          <span className="rotate-notice-icon">📱</span>
+          <span className="rotate-notice-icon">
+            <PixelIcon name="phone" size={56} />
+          </span>
           <p>スマートフォンは縦向きでご利用ください</p>
         </div>
       </body>

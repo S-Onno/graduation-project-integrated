@@ -47,29 +47,36 @@ import {
   COMMAND_PAUSE_MS,
   COMMAND_SPEED_PX,
   DEFAULT_WALK_AREA,
-  EMOJI_BOX,
   GATHER_RADIUS_PX,
+  PLACEHOLDER_BOX,
   WALK_SPEED_PX,
   ZOO_SPRITE_SIZE,
   ZOO_STAGE_SCALE,
 } from '@/lib/zooAreas'
 import type { AnimalDef, AreaDef } from '@/lib/zooAreas'
 import { contentSize, loadSpriteSheet } from '@/lib/spriteSheet'
+import { pixelIconDots } from '@/components/zoo/GameIcon'
+
+// 絵が読み込めない動物の代わりに出す「?」のシルエット
+const PLACEHOLDER_IMAGE = '/assets/ui/mystery_animal.png'
 
 // ===== 設定 =====
 const MAX_RESOLUTION = 2 // 高精細な画面でも描く量が増えすぎないように、倍率の上限を決める
 const STATS_INTERVAL_MS = 500 // fps と粒子の数を知らせる間隔
 const LABEL_FONT_SIZE = 12 // 名前の札の文字の大きさ
 // 動物の大きさの倍率(壁紙が見えている幅 ÷ ANIMAL_SCALE_BASE_PX)。画面が小さいほど小さくなる
-const ANIMAL_SCALE_BASE_PX = 1280 // この幅で壁紙が見えているときを等倍にする(ノートPCの全画面くらい)
-const ANIMAL_SCALE_MIN = 0.3 // スマホ(360px)のとき
+const ANIMAL_SCALE_BASE_PX = 1280 // 横の壁紙(1376px)がこの幅で見えているときを等倍にする(ノートPCの全画面くらい)
+// 壁紙の元の横幅の基準。縦の壁紙(768px)は絵の中の物が大きく描かれているので、
+// 「壁紙の元の横幅 ÷ この値」の分だけ、等倍にする幅を狭くする(同じ画面なら、動物が大きくなる)
+const ANIMAL_SCALE_WALLPAPER_W = 1376
+const ANIMAL_SCALE_MIN = 0.3 // 小さな画面のとき
 const ANIMAL_SCALE_MAX = 1.5 // 大きな画面でも、大きくなりすぎないように
 const MIN_TAP_PX = 44 // 動物をタップできる範囲の、いちばん小さい大きさ(px)
 
 // 特別な動き(タップされていないときだけ)
 const WATER_TRIP_CHANCE = 0.5 // 泳げる動物が、行き先を池の中から選ぶ確率
-const FLY_CHANCE = 0.5 // 飛べる動物が、遠くへ行くときに飛ぶ確率
-const FLY_MIN_DISTANCE_PX = 160 // これより遠くへ行くときだけ飛ぶ(画面上のpx。動物の大きさの倍率をかける前)
+const FLY_CHANCE = 0.8 // 飛べる動物が、移動するときに飛ぶ確率(動物を選んでいない・集めていないときだけ)
+const FLY_MIN_DISTANCE_PX = 80 // これより遠くへ行くときだけ飛ぶ(画面上のpx。動物の大きさの倍率をかける前)
 const FLY_SPEED_FACTOR = 2.2 // 飛ぶときは、歩くときの何倍の速さか
 const FLY_LIFT_PX = 70 // 飛ぶときに、いちばん高く浮く高さ(px。動物の大きさの倍率をかける前)
 const REST_TRICK_CHANCE = 0.6 // 立ち止まったときに、その場の動き(羽ばたくなど)を見せる確率
@@ -162,7 +169,7 @@ interface Effect {
 interface Walker {
   name: string
   root: Container
-  body: AnimatedSprite | Text
+  body: AnimatedSprite | Sprite // 絵が読み込めない動物は、「?」のシルエット(Sprite)
   walkAnim: SpriteAnim | null // 歩くときのコマ(スプライトがない動物は null)
   idleAnim: SpriteAnim | null // 止まっているときのコマ(なければ、歩くコマの最初で止まる)
   swimAnim: SpriteAnim | null // 水の中にいる間のコマ(なければ、水の中でも歩くコマ)
@@ -380,7 +387,15 @@ export class ZooPixiScene {
     const glow = new Graphics()
     for (let i = 6; i >= 1; i--) glow.circle(0, 0, i * 3).fill({ color: 0xffffff, alpha: 0.12 })
     const marker = new Graphics().ellipse(0, 0, 28, 14).stroke({ color: 0xffffff, width: 3 })
-    const heart = new Text({ text: '💗', style: { fontSize: 24 } })
+    // ハート: 画面のアイコン(GameIcon の heart)と同じドット絵を、四角で描く
+    const heart = new Graphics()
+    const heartDots = pixelIconDots('heart')
+    const HEART_DOT = 3 // 1ドットの大きさ(px)
+    heartDots.dots.forEach((row, y) =>
+      row.forEach((color, x) => {
+        if (color) heart.rect(x * HEART_DOT, y * HEART_DOT, HEART_DOT, HEART_DOT).fill(color)
+      }),
+    )
 
     // 光の筋: 横は中央ほど明るく、縦は下ほど薄い(小さな四角を重ねて作る)
     const beam = new Graphics()
@@ -402,6 +417,7 @@ export class ZooPixiScene {
       beam: renderer.generateTexture(beam),
     }
     this.ownTextures.push(...Object.values(this.textures))
+    this.textures.heart.source.scaleMode = 'nearest' // ドット絵のハートを、拡大してもにじませない
     ;[star, glow, marker, heart, beam].forEach((g) => g.destroy())
 
     const dynamicProperties = { position: true, vertex: true, rotation: true, color: true }
@@ -439,7 +455,7 @@ export class ZooPixiScene {
     for (const animal of this.animals) {
       // 大きさ: 標準の大きさ × 動物ごとの倍率 × 出す姿(赤ちゃん・子供は小さく)の倍率
       const size = ZOO_SPRITE_SIZE * (animal.scale ?? 1) * ZOO_STAGE_SCALE[animal.zooStage ?? 'ADULT']
-      let body: AnimatedSprite | Text
+      let body: AnimatedSprite | Sprite
       let boxW: number
       let boxH: number
       const footPad = 0 // コマは足元で切り出してあるので、余白はない
@@ -470,15 +486,16 @@ export class ZooPixiScene {
         boxW = first.width * walkAnim.scale
         boxH = first.height * walkAnim.scale
       } else {
-        // スプライトがない(読み込めない)動物は、絵文字で表示する
-        const text = new Text({
-          text: animal.emoji,
-          style: { fontSize: EMOJI_BOX * 0.8, fontFamily: 'sans-serif' },
-        })
-        text.anchor.set(0.5, 1)
-        body = text
-        boxW = EMOJI_BOX
-        boxH = EMOJI_BOX
+        // スプライトがない(読み込めない)動物は、「?」のシルエットで表示する
+        const texture = await Assets.load<Texture>(PLACEHOLDER_IMAGE).catch(() => Texture.WHITE)
+        if (this.destroyed) return
+        const placeholder = new Sprite(texture)
+        placeholder.anchor.set(0.5, 1)
+        const fit = PLACEHOLDER_BOX / Math.max(texture.width, texture.height, 1)
+        placeholder.scale.set(fit)
+        body = placeholder
+        boxW = texture.width * fit
+        boxH = texture.height * fit
       }
       body.y = footPad // 画像の下の余白ぶん下げて、足元を地面に合わせる
 
@@ -651,8 +668,9 @@ export class ZooPixiScene {
     const h = size ? size.h * scale : viewH
     this.world = { x: (viewW - w) / 2, y: (viewH - h) / 2, w, h }
 
-    // 動物の大きさ: 壁紙が 1280px くらいの幅で見えているときを等倍にして、壁紙の大きさに比例させる
-    this.animalScale = Math.min(ANIMAL_SCALE_MAX, Math.max(ANIMAL_SCALE_MIN, w / ANIMAL_SCALE_BASE_PX))
+    // 動物の大きさ: 壁紙の大きさに比例させる(横の壁紙が 1280px くらいの幅で見えているときを等倍)
+    const baseW = ANIMAL_SCALE_BASE_PX * ((size?.w ?? ANIMAL_SCALE_WALLPAPER_W) / ANIMAL_SCALE_WALLPAPER_W)
+    this.animalScale = Math.min(ANIMAL_SCALE_MAX, Math.max(ANIMAL_SCALE_MIN, w / baseW))
     for (const walker of this.walkers) this.applyScale(walker)
 
     // 行き先が見えなくなった動物は、すぐに見える場所へ歩き直す
