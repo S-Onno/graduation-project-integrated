@@ -3,11 +3,12 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { signOut } from 'next-auth/react'
 import { Icon } from '@/components/ui/Icon'
 import type { IconName } from '@/components/ui/Icon'
 import { PomodoroMini } from '@/components/pomodoro/PomodoroMini'
+import { openTutorial } from '@/components/tutorial/Tutorial'
 
 interface NavItem {
   href: string
@@ -46,6 +47,7 @@ export function AppShell({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const pathname = usePathname()
+  const router = useRouter()
   const currentHref = currentNavHref(pathname)
 
   return (
@@ -96,6 +98,16 @@ export function AppShell({
         </div>
 
         <div style={{ padding: '16px', borderTop: '1px solid var(--zoo-border)' }}>
+          {/* チュートリアルを、最初から見直す */}
+          <button
+            className="sidebar-help"
+            onClick={() => {
+              setSidebarOpen(false)
+              openTutorial(pathname, router.push)
+            }}
+          >
+            使い方を見る
+          </button>
           <button className="btn-ghost sidebar-logout" style={{ width: '100%' }} onClick={() => signOut({ callbackUrl: '/login' })}>
             ログアウト
           </button>

@@ -37,6 +37,7 @@ model User {
   is_admin       Boolean   @default(false)
   next_area_type AreaType? // 次の赤ちゃんを迎えるエリア(育成パネルで選ぶ)。null なら、いちばん新しく開園したエリア
   tags_seeded    Boolean   @default(false) // テンプレートのタグ(勉強・生活・趣味)を作ったか。全部消した人に、また作らないため
+  tutorial_done  Boolean   @default(false) // チュートリアルを見終わったか(最後まで見た・スキップした)。true なら自動では出さない
   created_at     DateTime  @default(now())
   updated_at     DateTime  @updatedAt
 
