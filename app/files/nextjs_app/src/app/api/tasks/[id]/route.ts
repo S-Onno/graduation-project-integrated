@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { TASK_TAGS_INCLUDE, checkTagIds, withTagIds } from '@/lib/tagServer'
 
 const VALID_PRIORITIES = ['HIGH', 'MEDIUM', 'LOW', 'NONE'] as const
 type Priority = (typeof VALID_PRIORITIES)[number]
@@ -16,7 +17,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: '不正なリクエストです' }, { status: 400 })
   }
 
-  const { title, description, due_date, priority } = body
+  const { title, description, due_date, priority, tag_ids } = body
 
   const task = await prisma.task.findUnique({ where: { id } })
   if (!task || task.userId !== session.user.id) {
@@ -68,11 +69,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     updateData.priority = priority
   }
 
+  // タグ(送られたときだけ、送られたタグに置き換える)。自分のタグだけ付けられる
+  let tagIds: string[] | undefined
+  if (tag_ids !== undefined) {
+    const checked = await checkTagIds(session.user.id, tag_ids)
+    if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 })
+    tagIds = checked.tagIds
+  }
+
   const updated = await prisma.task.update({
     where: { id },
-    data: updateData,
+    data: {
+      ...updateData,
+      ...(tagIds !== undefined && { tags: { deleteMany: {}, create: tagIds.map((tagId) => ({ tagId })) } }),
+    },
+    include: TASK_TAGS_INCLUDE,
   })
-  return NextResponse.json(updated)
+  return NextResponse.json(withTagIds(updated))
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

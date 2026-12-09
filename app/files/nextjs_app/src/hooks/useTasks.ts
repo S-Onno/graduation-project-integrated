@@ -9,6 +9,7 @@ function toBody(input: TaskInput) {
     description: input.description,
     due_date: input.dueDate || null,
     priority: input.priority,
+    tag_ids: input.tagIds,
   })
 }
 

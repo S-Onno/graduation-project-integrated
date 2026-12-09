@@ -66,7 +66,10 @@ interface AreaStatus {
 
 // タスク画面(src/app/tasks/layout.tsx)から呼ぶ操作
 export interface IkuseiHandle {
-  reload: () => void
+  // 読み直す。confirmed は、仮で見せていた完了のうち、保存できた数(読み直したら、仮の分から引く)
+  reload: (confirmed?: number) => void
+  // 完了を押したときに +1、「元に戻す」・保存の失敗で -1。保存を待つ間、成長ゲージに仮で足して見せる
+  preview: (delta: number) => void
 }
 
 interface IkuseiViewProps {
@@ -475,10 +478,19 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
   }, [onClose])
   const [message, setMessage] = useState('')
   const prevAnimalsRef = useRef<UserAnimal[] | null>(null) // 前回読み込んだ動物(演出の判定用)
+  const [previewCount, setPreviewCount] = useState(0) // 保存を待っている完了の数(成長ゲージに仮で足す)
+  const confirmingRef = useRef(0) // 保存できて、次の読み直しで仮の分から引く数
 
-  // タスク画面から呼ばれる。タスクを完了したあとに読み直す
+  // タスク画面から呼ばれる。完了を押したとき(preview)と、保存したあと(reload)
   useImperativeHandle(ref, () => ({
-    reload: () => setReloadKey((key) => key + 1),
+    reload: (confirmed = 0) => {
+      confirmingRef.current += confirmed
+      setReloadKey((key) => key + 1)
+    },
+    preview: (delta) => {
+      setPreviewCount((n) => Math.max(n + delta, 0))
+      if (delta > 0) setHopKey((key) => key + 1) // 押してすぐ、ぴょんと跳ねて「+1」
+    },
   }))
 
   // DB から、動物とエリアを読み込む
@@ -495,12 +507,16 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
 
         const change = findChange(prevAnimalsRef.current, animalData)
         prevAnimalsRef.current = animalData
+        // 仮で見せていた分が保存できたので、仮の分から引く(「+1」は押したときに出したので、もう出さない)
+        const confirmed = confirmingRef.current
+        confirmingRef.current = 0
 
         setAnimals(animalData)
         setAreas(areaData)
         setLoadError(false)
+        if (confirmed > 0) setPreviewCount((n) => Math.max(n - confirmed, 0))
         if (change.celebration) setCelebration(change.celebration)
-        if (change.progressed) setHopKey((key) => key + 1)
+        if (change.progressed && confirmed === 0) setHopKey((key) => key + 1)
       })
       .catch(() => {
         if (!ignore) setLoadError(true)
@@ -634,9 +650,21 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
   // 水の中の範囲(壁紙の大きさが分かるエリアだけ)
   const sceneWater =
     sceneDef?.waterArea && sceneDef.wallpaperSize ? { area: sceneDef.waterArea, size: sceneDef.wallpaperSize } : undefined
-  const count = growing ? Math.min(growing.task_count, ADULT_AT) : 0
+  const savedCount = growing ? Math.min(growing.task_count, ADULT_AT) : 0 // 保存済みの数
+  // 保存を待っている完了を、仮で足した数(ゲージに出す)
+  const count = growing ? Math.min(growing.task_count + previewCount, ADULT_AT) : 0
   const nextGoal = count < CHILD_AT ? CHILD_AT : ADULT_AT
   const nextGoalLabel = count < CHILD_AT ? '子供' : '大人'
+  // 仮の分で、ちょうど子供・大人の数に届いたとき(保存できたら育つ)
+  const soonLabel =
+    growing && previewCount > 0
+      ? count >= ADULT_AT
+        ? '大人'
+        : count >= CHILD_AT && growing.stage === 'BABY'
+          ? '子供'
+          : null
+      : null
+  const babyComing = !growing && previewCount > 0 && babyArea !== null // 仮の完了で、赤ちゃんが来るところ
   const ready = animals !== null && !loadError
 
   return (
@@ -682,7 +710,7 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
             {/* 全エリアが満員(もう赤ちゃんが来ない)ときは、案内を出さない */}
             {babyArea && (
               <p className="ik-signboard">
-                {list.length === 0 ? 'タスクを1つ完了すると' : '次のタスクを完了すると'}
+                {babyComing ? 'まもなく' : list.length === 0 ? 'タスクを1つ完了すると' : '次のタスクを完了すると'}
                 <br />
                 赤ちゃんがやってくる!
               </p>
@@ -747,12 +775,13 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
               {Array.from({ length: ADULT_AT }, (_, i) => {
                 const step = i + 1
                 const filled = step <= count
+                const provisional = filled && step > savedCount // 仮で足したマス(保存を待っている)
                 const isNext = growing !== null && step === count + 1
                 const milestone = step === CHILD_AT ? '子' : step === ADULT_AT ? '大' : null
                 return (
                   <li
                     key={step}
-                    className={`ik-cell${filled ? ' filled' : ''}${isNext ? ' next' : ''}${milestone ? ' milestone' : ''}`}
+                    className={`ik-cell${filled ? ' filled' : ''}${provisional ? ' provisional' : ''}${isNext ? ' next' : ''}${milestone ? ' milestone' : ''}`}
                   >
                     {milestone && <span className="ik-cell-mark">{milestone}</span>}
                   </li>
@@ -760,10 +789,14 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
               })}
             </ol>
             <p className="ik-gauge-hint">
-              {growing ? (
+              {soonLabel ? (
+                <>もうすぐ{soonLabel}に!</>
+              ) : growing ? (
                 <>
                   あと<strong>{nextGoal - count}</strong>タスクで{nextGoalLabel}に!
                 </>
+              ) : babyComing ? (
+                'まもなく赤ちゃんがやってきます'
               ) : babyArea ? (
                 'タスクを完了して、新しい動物を迎えよう'
               ) : null}
@@ -1279,6 +1312,18 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
           background: #7bd85a;
           box-shadow: inset 0 3px 0 #b6f59a, inset 0 -3px 0 #4f9e36;
         }
+        /* 仮で足したマス(保存を待っている間)。うすく点滅させる */
+        .ik-cell.filled.provisional {
+          animation: ik-provisional 0.8s ease-in-out infinite alternate;
+        }
+        @keyframes ik-provisional {
+          0% {
+            opacity: 1;
+          }
+          100% {
+            opacity: 0.45;
+          }
+        }
         .ik-cell.milestone {
           border-color: #ffd84a;
         }
@@ -1621,6 +1666,7 @@ export const IkuseiView = forwardRef<IkuseiHandle, IkuseiViewProps>(function Iku
           .ik-sparkle,
           .ik-mystery,
           .ik-cell.next,
+          .ik-cell.filled.provisional,
           .ik-banner,
           .ik-banner-big,
           .ik-badge {
