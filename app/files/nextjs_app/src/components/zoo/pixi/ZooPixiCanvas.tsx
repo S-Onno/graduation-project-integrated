@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+// PixiJS は、ふつうは描画の準備に eval(new Function)を使う。
+// CSP(next.config.ts)で eval を禁止しているので、eval を使わない版に切り替える
+import 'pixi.js/unsafe-eval'
 import { ZooPixiScene } from './ZooPixiScene'
 import type { ZooPixiStats } from './ZooPixiScene'
 import type { AnimalDef, AreaDef } from '@/lib/zooAreas'

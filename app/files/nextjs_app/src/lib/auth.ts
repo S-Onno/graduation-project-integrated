@@ -3,6 +3,7 @@ import CredentialsProvider from 'next-auth/providers/credentials'
 import { PrismaAdapter } from '@next-auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
 import { prisma } from './prisma'
+import { LOGIN_RATE_LIMITED, RATE_LIMITS, clientIp, hit, isLimited, resetLimit } from './rateLimit'
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
@@ -17,8 +18,21 @@ export const authOptions: NextAuthOptions = {
         email:    { label: 'メールアドレス', type: 'email' },
         password: { label: 'パスワード',     type: 'password' },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) return null
+
+        // 失敗が続いているメールアドレス・IP は、パスワードを確かめずに止める(総当たりを防ぐ)。
+        // 止めている間は、正しいパスワードでも入れない
+        const emailKey = `login:email:${credentials.email.trim().toLowerCase()}`
+        const ipKey = `login:ip:${clientIp(req?.headers)}`
+        if (isLimited(emailKey, RATE_LIMITS.loginPerEmail) || isLimited(ipKey, RATE_LIMITS.loginPerIp)) {
+          throw new Error(LOGIN_RATE_LIMITED)
+        }
+        const fail = () => {
+          hit(emailKey, RATE_LIMITS.loginPerEmail)
+          hit(ipKey, RATE_LIMITS.loginPerIp)
+          return null
+        }
 
         // 登録ではメールアドレスを小文字にそろえて保存しているので、ログインでも小文字にそろえて探す。
         // 小文字にそろえる前(2026/9/4 より前)に登録したアカウントは大文字のまま残っていることがあるので、
@@ -27,10 +41,11 @@ export const authOptions: NextAuthOptions = {
         const user =
           (await prisma.user.findUnique({ where: { email: email.toLowerCase() } })) ??
           (await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } }))
-        if (!user || !user.password) return null
+        if (!user || !user.password) return fail()
 
         const valid = await bcrypt.compare(credentials.password, user.password)
-        if (!valid) return null
+        if (!valid) return fail()
+        resetLimit(emailKey) // 成功したら、そのメールアドレスは数え直す
 
         return { id: user.id, email: user.email, name: user.name, is_admin: user.is_admin }
       },

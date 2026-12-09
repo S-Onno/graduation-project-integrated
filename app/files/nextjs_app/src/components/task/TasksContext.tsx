@@ -276,7 +276,8 @@ export function TasksProvider({
   // 追加・編集の前に、待っている操作を保存しておく(一覧を読み直したときに、消したタスクが戻らないように)
   const handleAdd = async (title: string, description: string, dueDate: string, priority: PriorityValue, tagIds: string[]) => {
     await flushPending()
-    await add({ title, description, dueDate, priority, tagIds })
+    const error = await add({ title, description, dueDate, priority, tagIds })
+    if (error) showInfo(error) // 上限(未完了 500 件)などで追加できなかったとき
   }
 
   const handleEdit = async (title: string, description: string, dueDate: string, priority: PriorityValue, tagIds: string[]) => {

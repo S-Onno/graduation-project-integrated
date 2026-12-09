@@ -2,10 +2,21 @@ import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
 import { FIRST_AREA } from '@/lib/zooAreas'
+import { RATE_LIMITS, clientIp, hit, isLimited, retryAfterSeconds } from '@/lib/rateLimit'
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
 
 export async function POST(req: NextRequest) {
+  // 同じ IP からの登録は、1時間に RATE_LIMITS.registerPerIp.limit 回まで(失敗も数える。大量登録や、登録済みかの探りを防ぐ)
+  const ipKey = `register:ip:${clientIp(req.headers)}`
+  if (isLimited(ipKey, RATE_LIMITS.registerPerIp)) {
+    return NextResponse.json(
+      { error: '登録が続いたため、しばらく待ってからお試しください' },
+      { status: 429, headers: { 'Retry-After': String(retryAfterSeconds(ipKey)) } },
+    )
+  }
+  hit(ipKey, RATE_LIMITS.registerPerIp)
+
   const body = await req.json().catch(() => null)
   if (!body) {
     return NextResponse.json({ error: '不正なリクエストです' }, { status: 400 })

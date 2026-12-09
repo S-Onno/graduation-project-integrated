@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { TASK_TAGS_INCLUDE, checkTagIds, withTagIds } from '@/lib/tagServer'
+import { MAX_OPEN_TASKS } from '@/lib/tasks'
 
 const VALID_PRIORITIES = ['HIGH', 'MEDIUM', 'LOW', 'NONE']
 
@@ -64,6 +65,15 @@ export async function POST(req: NextRequest) {
     const checked = await checkTagIds(session.user.id, tag_ids)
     if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 })
     tagIds = checked.tagIds
+  }
+
+  // 未完了のタスクは MAX_OPEN_TASKS 件まで(大量に作られて、データベースがふくらむのを防ぐ)
+  const openCount = await prisma.task.count({ where: { userId: session.user.id, is_done: false } })
+  if (openCount >= MAX_OPEN_TASKS) {
+    return NextResponse.json(
+      { error: `未完了のタスクは${MAX_OPEN_TASKS}件までです。完了・削除してから追加してください` },
+      { status: 400 },
+    )
   }
 
   const task = await prisma.task.create({
