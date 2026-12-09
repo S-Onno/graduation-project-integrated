@@ -75,10 +75,14 @@ const STAGE_LABEL: Record<string, string> = { CHILD: '子供', ADULT: '大人' }
 export function TasksProvider({
   enabled,
   onCompleted,
+  onCompletePreview,
   children,
 }: {
   enabled: boolean // true になったら(ログインしたら)タスクを読み込む
   onCompleted?: () => void // タスクの完了を保存したあとに呼ぶ(育成パネルの読み直しなど)
+  // 保存を待っている完了の数が変わったときに呼ぶ。完了を押したら +1、「元に戻す」・保存の失敗で -1
+  // (育成パネルに、保存を待たずに仮の +1 を出すため)
+  onCompletePreview?: (delta: number) => void
   children: ReactNode
 }) {
   const {
@@ -104,6 +108,7 @@ export function TasksProvider({
   const pendingRef = useRef<PendingAction | null>(null)
   const tasksRef = useRef(tasks)
   const onCompletedRef = useRef(onCompleted)
+  const onCompletePreviewRef = useRef(onCompletePreview)
   const toastRef = useRef<Toast | null>(null)
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const toastIdRef = useRef(0)
@@ -115,6 +120,9 @@ export function TasksProvider({
   useEffect(() => {
     onCompletedRef.current = onCompleted
   }, [onCompleted])
+  useEffect(() => {
+    onCompletePreviewRef.current = onCompletePreview
+  }, [onCompletePreview])
 
   // ----- 通知 -----
 
@@ -181,6 +189,7 @@ export function TasksProvider({
         if (keepalive) return
         if (!data) {
           setDoneLocally(task.id, false)
+          onCompletePreviewRef.current?.(-1)
           showInfo('完了を保存できませんでした')
           return
         }
@@ -228,8 +237,10 @@ export function TasksProvider({
     if (!action) return
     clearTimeout(action.timer)
     pendingRef.current = null
-    if (action.kind === 'complete') setDoneLocally(action.task.id, false)
-    else insertLocally(action.task, action.index)
+    if (action.kind === 'complete') {
+      setDoneLocally(action.task.id, false)
+      onCompletePreviewRef.current?.(-1)
+    } else insertLocally(action.task, action.index)
     showToast('元に戻しました')
   }
 
@@ -249,6 +260,7 @@ export function TasksProvider({
     const task = tasksRef.current.find((t) => t.id === id)
     if (!task || task.is_done) return
     setDoneLocally(id, true)
+    onCompletePreviewRef.current?.(1)
     startPending('complete', task, 0, '完了しました')
   }
 
