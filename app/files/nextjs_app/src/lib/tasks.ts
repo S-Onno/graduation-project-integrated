@@ -50,6 +50,9 @@ export function isAllDayDue(dueDate: string | null | undefined): boolean {
   return d.getHours() === 23 && d.getMinutes() === 59 && d.getSeconds() === 59
 }
 
+// 1人が持てる未完了のタスクの数(完了したタスクは数えない)
+export const MAX_OPEN_TASKS = 500
+
 export const PRIORITY_LABEL: Record<PriorityValue, string> = {
   HIGH: '高',
   MEDIUM: '中',
