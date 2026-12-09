@@ -5,6 +5,7 @@ import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { PasswordInput } from '@/components/auth/PasswordInput'
+import { LOGIN_RATE_LIMITED } from '@/lib/rateLimit'
 
 // ログイン(壁紙と看板は (auth)/layout.tsx)
 function LoginForm() {
@@ -23,7 +24,9 @@ function LoginForm() {
     const result = await signIn('credentials', { email, password, redirect: false })
     setLoading(false)
 
-    if (result?.error) {
+    if (result?.error === LOGIN_RATE_LIMITED) {
+      setError('ログインの失敗が続いたため、しばらく待ってからお試しください')
+    } else if (result?.error) {
       setError('メールアドレスまたはパスワードが正しくありません')
     } else {
       router.push('/tasks')
