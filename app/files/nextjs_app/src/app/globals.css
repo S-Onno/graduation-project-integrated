@@ -737,7 +737,7 @@ body {
 
   /* 下のタブバー */
   .tabbar {
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-template-columns: repeat(5, 1fr);
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 80;
     height: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
@@ -882,8 +882,14 @@ body {
     text-align: center;
   }
   .rotate-notice-icon {
-    font-size: 48px;
+    display: inline-flex;
     animation: rotate-notice-turn 1.6s ease-in-out infinite;
+  }
+  /* 文字を入力している間は出さない。
+     縦向きでもキーボードを出すと、表示範囲がキーボードの上だけに縮んで横長になり、
+     「横向き」と判定されて入力欄をふさいでしまうため */
+  body:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .rotate-notice {
+    display: none;
   }
 }
 @keyframes rotate-notice-turn {
@@ -896,3 +902,305 @@ body {
     transform: rotate(0deg);
   }
 }
+
+/* ==========================================================================
+   ポモドーロ(/tasks/pomodoro)と、小さな残り時間の表示
+   集中は緑、休憩は青、長い休憩は黄土。数字はドット文字
+   ========================================================================== */
+.pomo { --pomo-color: var(--c-green); --pomo-dark: var(--c-green-dark); display: flex; flex-direction: column; gap: 14px; padding: 8px 0 24px; }
+.pomo-short { --pomo-color: var(--c-blue); --pomo-dark: #375f82; }
+.pomo-long { --pomo-color: var(--c-yellow); --pomo-dark: var(--c-yellow-ink); }
+
+.pomo-card {
+  background: var(--cream); border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+  box-shadow: 2px 2px 0 var(--c-line-strong); padding: 18px 16px;
+  display: flex; flex-direction: column; align-items: center; gap: 16px;
+}
+.pomo-card-title { align-self: flex-start; font-weight: 700; color: var(--zoo-text-sub); }
+
+.pomo-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; max-width: 420px; }
+.pomo-modes-2 { grid-template-columns: repeat(2, 1fr); max-width: 360px; }
+/* ポモドーロの時間の設定: カードの右上に、枠のない小さなアイコンで控えめに置く
+   (モードのボタンと見分けがつくように。押せる大きさは 44px 角) */
+.pomo-card.with-gear { position: relative; padding-top: 52px; }
+.pomo-gear-btn {
+  position: absolute; top: 4px; right: 4px;
+  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+  cursor: pointer; color: var(--zoo-text-muted); background: transparent; border: none; border-radius: 50%;
+  transition: color 0.15s, background 0.15s, transform 0.3s;
+}
+.pomo-gear-btn:hover { color: var(--zoo-text-sub); background: var(--zoo-bg-sub); transform: rotate(30deg); }
+.pomo-gear-btn:focus-visible { outline: 2px solid var(--pomo-color); outline-offset: -4px; }
+
+/* ポモドーロの設定(ポップアップ) */
+.pomo-settings { max-width: 420px; }
+.pomo-settings-row {
+  display: grid; grid-template-columns: 7.5em auto 1fr; align-items: center; gap: 10px; margin-bottom: 12px;
+}
+.pomo-settings-row .tl-label { margin-bottom: 0; font-weight: 700; color: var(--zoo-text); }
+.pomo-settings-field { display: inline-flex; align-items: center; gap: 6px; color: var(--zoo-text-sub); }
+.pomo-settings-field .tl-input { width: 84px; min-height: 44px; text-align: right; font-family: var(--font-dot); font-size: 16px; }
+.pomo-settings-field select.tl-input { text-align: left; }
+.pomo-settings-range { font-size: 12px; color: var(--zoo-text-muted); }
+.pomo-settings-actions { flex-wrap: wrap; }
+.pomo-settings-actions button { min-height: 44px; }
+.pomo-settings-default { margin-right: auto; }
+@media (max-width: 400px) {
+  .pomo-settings-row { grid-template-columns: 6.5em auto; }
+  .pomo-settings-range { grid-column: 2; margin-top: -6px; }
+}
+/* 「ストップウォッチ」が狭い画面で折り返さないように */
+.pomo-modes-2 .pomo-mode-btn { white-space: nowrap; }
+@media (max-width: 400px) { .pomo-modes-2 .pomo-mode-btn { font-size: 13px; letter-spacing: 0; } }
+.pomo-mode-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 一番上: ポモドーロとタイマーの切り替え(丸い切り替え) */
+.pomo-kinds {
+  align-self: center; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+  width: min(320px, 100%); background: var(--zoo-border); border-radius: 99px;
+}
+.pomo-kind-btn {
+  min-height: 40px; border: none; border-radius: 99px; background: transparent; cursor: pointer;
+  font-family: inherit; font-weight: 700; color: var(--zoo-text-sub);
+}
+.pomo-kind-btn.active { background: var(--cream); color: var(--zoo-text); box-shadow: 0 1px 3px rgba(61, 43, 26, 0.25); }
+.pomo-kind-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.pomo-lock-note { text-align: center; }
+
+/* 時間を決めるタイマーの時間 */
+.pomo-presets { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; max-width: 420px; }
+.pomo-preset-btn {
+  min-width: 52px; min-height: 40px; padding: 4px 8px; cursor: pointer;
+  font-family: var(--font-dot); font-size: 14px; color: var(--zoo-text-sub);
+  background: var(--zoo-bg-sub); border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+.pomo-preset-btn.active { background: var(--cream); color: var(--zoo-text); border-color: var(--pomo-color); box-shadow: 0 2px 0 var(--pomo-dark); }
+.pomo-minutes-input { display: inline-flex; align-items: center; gap: 4px; color: var(--zoo-text-sub); font-weight: 700; }
+.pomo-minutes-input input {
+  width: 68px; min-height: 40px; padding: 4px 8px; text-align: right;
+  font-family: var(--font-dot); font-size: 15px; color: var(--zoo-text);
+  background: #fff; border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+.pomo-mode-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; padding: 6px 4px;
+  font-family: inherit; font-weight: 700; color: var(--zoo-text-sub); cursor: pointer;
+  background: var(--zoo-bg-sub); border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+.pomo-mode-btn.active { background: var(--pomo-color); border-color: var(--pomo-dark); color: #fff; box-shadow: 0 2px 0 var(--pomo-dark); }
+.pomo-mode-min { font-family: var(--font-dot); font-size: 12px; font-weight: normal; }
+
+/* スマホでは、右端の「育成中」のつまみと重ならない大きさにする */
+.pomo-ring { position: relative; width: min(260px, 60vw); aspect-ratio: 1; }
+.pomo-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.pomo-ring-track { fill: none; stroke: var(--zoo-border); stroke-width: 12; }
+.pomo-ring-bar { fill: none; stroke: var(--pomo-color); stroke-width: 12; stroke-linecap: round; transition: stroke-dashoffset 0.25s linear; }
+.pomo-ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.pomo-ring-mode { font-weight: 700; color: var(--pomo-dark); }
+.pomo-time { font-family: var(--font-dot); font-size: clamp(44px, 12vw, 60px); line-height: 1; color: var(--zoo-text); letter-spacing: 1px; }
+.pomo-paused { font-size: 12px; color: var(--zoo-text-muted); }
+
+.pomo-controls { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.pomo-main-btn { min-width: 132px; min-height: 48px; font-size: 16px; font-weight: 700; background: var(--pomo-color); }
+.pomo-main-btn:hover { background: var(--pomo-dark); }
+.pomo-sub-btn { min-height: 44px; min-width: 88px; }
+.pomo-sub-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.pomo-cycle { display: flex; align-items: center; gap: 6px; color: var(--zoo-text-sub); font-size: 13px; }
+.pomo-cycle-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--c-green-dark); background: transparent; }
+.pomo-cycle-dot.filled { background: var(--c-green); }
+.pomo-cycle-text { margin-left: 4px; }
+.pomo-note { font-size: 12px; color: var(--zoo-text-muted); }
+
+.pomo-task { align-items: stretch; gap: 12px; }
+.pomo-task-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pomo-choice-btn {
+  min-height: 44px; font-family: inherit; font-weight: 700; color: var(--zoo-text-sub); cursor: pointer;
+  background: var(--zoo-bg-sub); border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+.pomo-choice-btn.active { background: var(--cream); color: var(--zoo-text); border-color: var(--wood); box-shadow: 2px 2px 0 var(--wood); }
+.pomo-task-select {
+  width: 100%; min-height: 44px; padding: 8px 10px; font-family: inherit; font-size: 15px; color: var(--zoo-text);
+  background: #fff; border: 2px solid var(--zoo-border); border-radius: var(--zoo-radius);
+}
+
+.pomo-finished {
+  background: var(--zoo-amber-bg); border: 2px solid var(--wood); border-radius: var(--zoo-radius);
+  box-shadow: 2px 2px 0 var(--wood); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+}
+.pomo-finished-title { font-weight: 700; color: var(--wood-dark); }
+.pomo-finished-text { color: var(--zoo-text); }
+.pomo-finished-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pomo-finished-actions .tl-btn-primary, .pomo-finished-actions .tl-btn-ghost { min-height: 44px; }
+
+.pomo-today { text-align: center; color: var(--zoo-text-sub); }
+.pomo-today-num { font-family: var(--font-dot); font-size: 22px; color: var(--zoo-text); }
+
+/* 小さな残り時間の表示 */
+.pomo-mini {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px;
+  text-decoration: none; font-weight: 700; white-space: nowrap;
+  color: #fff; background: var(--c-green); border: 2px solid var(--c-green-dark); border-radius: 99px;
+}
+.pomo-mini-short { background: var(--c-blue); border-color: #375f82; }
+.pomo-mini-long { background: var(--c-yellow); border-color: var(--c-yellow-ink); }
+.pomo-mini-done { background: var(--wood); border-color: var(--wood-dark); animation: pomoBlink 1.2s ease-in-out infinite; }
+.pomo-mini.paused { opacity: 0.75; }
+.pomo-mini-time { font-family: var(--font-dot); font-weight: normal; font-size: 15px; }
+.pomo-mini-mode:empty { display: none; }
+.pomo-mini-bar { margin-left: auto; font-size: 12px; }
+/* 動物園: エリアの右上に、ドット風の枠で */
+.pomo-mini-zoo {
+  position: absolute; top: 12px; right: 12px; z-index: 3200; border-radius: 0;
+  font-size: 12px; box-shadow: 0 0 0 3px #0b0d17;
+}
+@keyframes pomoBlink { 50% { opacity: 0.55; } }
+@media (max-width: 768px) {
+  .pomo-mini-bar .pomo-mini-mode { display: none; }
+}
+
+/* ==========================================================================
+   タスクのタグ(ジャンル分け)
+   札は、タグの色の文字と淡い背景。色は src/lib/tags.ts の TAG_COLORS
+   ========================================================================== */
+.tag-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.tag-chip {
+  display: inline-flex; align-items: center; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid; border-radius: 99px; font-weight: 700; line-height: 1.4;
+}
+.tag-chip-sm { font-size: 11px; padding: 0 8px; }
+.tag-chip-md { font-size: 13px; padding: 2px 10px; }
+/* カードの期限とタグを横に並べる */
+.tl-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.tl-item-meta .tl-due-pill { margin-top: 0; }
+
+/* フォームでタグを選ぶ */
+.tag-picker-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-pick {
+  min-height: 36px; padding: 4px 12px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 700;
+  border: 2px solid; border-radius: 99px; background: transparent;
+}
+.tag-pick:disabled { opacity: 0.4; cursor: not-allowed; }
+.tag-pick-add { color: var(--zoo-text-sub); border-style: dashed; border-color: var(--c-line-strong); }
+.tag-picker-new { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.tag-picker-new .tl-input { flex: 1; min-width: 0; }
+.tag-picker-new button { min-height: 40px; white-space: nowrap; }
+.tag-picker-error { margin-top: 6px; font-size: 12px; color: var(--c-red); }
+.tag-picker-note { margin-top: 6px; font-size: 12px; color: var(--zoo-text-muted); }
+
+/* サイドバーのタグの一覧 */
+.tag-nav { margin-bottom: 12px; }
+.tag-nav-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
+.tag-nav-title { font-size: 12px; font-weight: 700; color: var(--zoo-text-sub); }
+.tag-nav-edit {
+  font-family: inherit; font-size: 12px; color: var(--zoo-text-muted); background: none; border: none; cursor: pointer;
+  padding: 4px 2px; text-decoration: underline; text-underline-offset: 2px;
+}
+.tag-nav-edit:hover { color: var(--zoo-text); }
+.tag-nav-list { list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; }
+.tag-nav-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 10px;
+  font-family: inherit; font-size: 14px; color: var(--zoo-text-sub); text-align: left; cursor: pointer;
+  background: transparent; border: 2px solid transparent; border-radius: var(--zoo-radius);
+}
+.tag-nav-item:hover { background: var(--zoo-bg-hover); }
+.tag-nav-item.active { background: var(--cream); color: var(--zoo-text); font-weight: 700; border-color: var(--wood); box-shadow: 2px 2px 0 var(--wood); }
+.tag-nav-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.tag-nav-dot.all { background: transparent; border: 2px solid var(--zoo-text-muted); }
+.tag-nav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-nav-count { font-family: var(--font-dot); font-size: 12px; color: var(--zoo-text-muted); }
+
+/* タグの編集(ポップアップ) */
+.tag-manager { max-width: 480px; }
+.tag-rows { list-style: none; display: flex; flex-direction: column; gap: 8px; max-height: 50dvh; overflow-y: auto; margin-bottom: 12px; }
+.tag-row-main { display: flex; align-items: center; gap: 8px; }
+.tag-color-btn { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--cream); box-shadow: 0 0 0 2px var(--zoo-border); cursor: pointer; }
+.tag-row-name { flex: 1; min-width: 0; }
+.tag-row-count { flex: none; font-family: var(--font-dot); font-size: 12px; color: var(--zoo-text-muted); min-width: 3em; text-align: right; }
+.tag-row-delete, .tag-row-confirm button { min-height: 40px; white-space: nowrap; }
+.tag-row-confirm { display: inline-flex; gap: 4px; }
+.tag-row-delete-yes { color: var(--c-red); border-color: var(--c-red); }
+.tag-row-note { margin: 4px 0 0 40px; font-size: 12px; color: var(--c-red); }
+.tag-palette { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0 40px; }
+.tag-palette-btn { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--cream); box-shadow: 0 0 0 2px var(--zoo-border); cursor: pointer; }
+.tag-palette-btn.on { box-shadow: 0 0 0 3px var(--zoo-text); }
+.tag-add-row { display: flex; gap: 8px; }
+.tag-add-row .tl-input { flex: 1; min-width: 0; }
+.tag-add-row button { min-height: 44px; white-space: nowrap; }
+@media (max-width: 400px) {
+  .tag-row-count { display: none; }
+  .tag-row-note, .tag-palette { margin-left: 0; }
+}
+
+/* ============================================================
+ * チュートリアル(components/tutorial/Tutorial.tsx)
+ * 紙芝居は木の看板風のポップアップ。画面の案内は、光らせる場所の外を暗くして吹き出しを出す
+ * ============================================================ */
+.tut-overlay {
+  position: fixed; inset: 0; z-index: 5000;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(61, 43, 26, 0.55);
+}
+.tut-slide {
+  width: 100%; max-width: 440px; padding: 24px 24px 18px;
+  background: var(--cream); border: 3px solid var(--wood); border-radius: 16px; box-shadow: 5px 5px 0 var(--wood-dark);
+  font-family: var(--font-round); color: var(--zoo-text); text-align: center;
+  animation: tut-pop 0.2s ease-out;
+}
+.tut-slide-art {
+  display: flex; align-items: flex-end; justify-content: center; gap: 14px;
+  height: 150px; margin-bottom: 14px; padding: 0 8px 10px; border-radius: 12px;
+  background: url(/assets/areas/savanna/background.png) center 70% / cover, #f0dcb5;
+  border: 2px solid var(--zoo-border); overflow: hidden;
+}
+.tut-sprite { display: flex; flex-direction: column; align-items: center; margin: 0; }
+.tut-sprite > div { background-repeat: no-repeat; image-rendering: pixelated; }
+.tut-sprite figcaption {
+  margin-top: 2px; padding: 1px 8px; border-radius: 99px;
+  background: var(--wood); color: var(--cream); font-size: 12px; font-weight: 700;
+}
+.tut-mystery { height: 110px; image-rendering: pixelated; }
+.tut-slide-title { font-size: 19px; font-weight: 700; margin-bottom: 8px; }
+.tut-slide-text { font-size: 14px; line-height: 1.8; color: var(--zoo-text-sub); min-height: 3.6em; }
+.tut-dots { display: flex; justify-content: center; gap: 8px; margin: 14px 0 16px; padding: 0; list-style: none; }
+.tut-dots li { width: 8px; height: 8px; border-radius: 50%; background: var(--zoo-border); }
+.tut-dots li.on { background: var(--c-green); transform: scale(1.25); }
+.tut-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tut-actions-right { display: flex; gap: 8px; }
+.tut-actions button { min-height: 40px; }
+.tut-skip {
+  background: none; border: none; padding: 8px 4px; cursor: pointer;
+  font-family: var(--font-round); font-size: 13px; color: var(--zoo-text-muted); text-decoration: underline;
+}
+.tut-skip:hover { color: var(--zoo-text-sub); }
+
+.tut-tour { position: fixed; inset: 0; z-index: 5000; }
+.tut-dim { position: absolute; inset: 0; background: rgba(61, 43, 26, 0.6); }
+.tut-hole {
+  position: absolute; border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 0 3px #ffd84a, 0 0 0 200vmax rgba(61, 43, 26, 0.6);
+  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+.tut-bubble {
+  position: absolute; padding: 16px 16px 12px;
+  background: var(--cream); border: 3px solid var(--wood); border-radius: 14px; box-shadow: 4px 4px 0 var(--wood-dark);
+  font-family: var(--font-round); color: var(--zoo-text);
+  animation: tut-pop 0.2s ease-out;
+}
+.tut-bubble-count { font-size: 12px; font-weight: 700; color: var(--c-green-dark); }
+.tut-bubble-title { font-size: 16px; font-weight: 700; margin: 2px 0 6px; }
+.tut-bubble-text { font-size: 14px; line-height: 1.7; color: var(--zoo-text-sub); margin-bottom: 12px; }
+@keyframes tut-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .tut-slide, .tut-bubble { animation: none; }
+  .tut-hole { transition: none; }
+}
+
+/* サイドバーの「使い方を見る」 */
+.sidebar-help {
+  display: block; width: 100%; margin-bottom: 8px; padding: 8px; border: none; background: none; cursor: pointer;
+  font-family: var(--font-round); font-size: 13px; color: var(--zoo-text-sub); text-decoration: underline;
+}
+.sidebar-help:hover { color: var(--zoo-text); }
+/* チュートリアルの説明: 1文ずつ行を分け、言葉の途中では折り返さない */
+.tut-slide-text, .tut-bubble-text { word-break: auto-phrase; }
+.tut-line { display: block; }

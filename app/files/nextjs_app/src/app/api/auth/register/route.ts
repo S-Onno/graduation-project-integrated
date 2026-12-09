@@ -1,11 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
+import { ensureFirstArea } from '@/lib/game'
 import { FIRST_AREA } from '@/lib/zooAreas'
+import { RATE_LIMITS, clientIp, hit, isLimited, retryAfterSeconds } from '@/lib/rateLimit'
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
 
 export async function POST(req: NextRequest) {
+  // 同じ IP からの登録は、1時間に RATE_LIMITS.registerPerIp.limit 回まで(失敗も数える。大量登録や、登録済みかの探りを防ぐ)
+  const ipKey = `register:ip:${clientIp(req.headers)}`
+  if (isLimited(ipKey, RATE_LIMITS.registerPerIp)) {
+    return NextResponse.json(
+      { error: '登録が続いたため、しばらく待ってからお試しください' },
+      { status: 429, headers: { 'Retry-After': String(retryAfterSeconds(ipKey)) } },
+    )
+  }
+  hit(ipKey, RATE_LIMITS.registerPerIp)
+
   const body = await req.json().catch(() => null)
   if (!body) {
     return NextResponse.json({ error: '不正なリクエストです' }, { status: 400 })
@@ -41,13 +53,8 @@ export async function POST(req: NextRequest) {
     data: { name: trimmedName || trimmedEmail.split('@')[0], email: trimmedEmail, password: hashed },
   })
 
-  // 最初のエリア(サバンナ)を開園する
-  const firstArea = await prisma.area.findUnique({ where: { area_type: FIRST_AREA } })
-  if (firstArea) {
-    await prisma.userArea.create({
-      data: { userId: user.id, area_type: FIRST_AREA, is_unlocked: true, unlocked_at: new Date() },
-    })
-  }
+  // 最初のエリア(サバンナ)を開園する(エリアの一覧が DB になくても、必ず開く)
+  await ensureFirstArea(prisma, user.id)
 
   return NextResponse.json({ id: user.id, email: user.email, name: user.name }, { status: 201 })
 }

@@ -3,10 +3,12 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { signOut } from 'next-auth/react'
 import { Icon } from '@/components/ui/Icon'
 import type { IconName } from '@/components/ui/Icon'
+import { PomodoroMini } from '@/components/pomodoro/PomodoroMini'
+import { openTutorial } from '@/components/tutorial/Tutorial'
 
 interface NavItem {
   href: string
@@ -19,6 +21,7 @@ const TASK_NAV: NavItem[] = [
   { href: '/tasks', label: 'タスク管理', short: 'リスト', icon: 'list' },
   { href: '/tasks/calendar', label: 'カレンダー', short: 'カレンダー', icon: 'calendar' },
   { href: '/tasks/matrix', label: 'マトリクス', short: 'マトリクス', icon: 'matrix' },
+  { href: '/tasks/pomodoro', label: 'ポモドーロ', short: 'ポモドーロ', icon: 'timer' },
 ]
 const ZOO_NAV: NavItem = { href: '/zoo/map', label: '動物園', short: '動物園', icon: 'zoo' }
 const NAV = [...TASK_NAV, ZOO_NAV]
@@ -44,6 +47,7 @@ export function AppShell({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const pathname = usePathname()
+  const router = useRouter()
   const currentHref = currentNavHref(pathname)
 
   return (
@@ -94,6 +98,16 @@ export function AppShell({
         </div>
 
         <div style={{ padding: '16px', borderTop: '1px solid var(--zoo-border)' }}>
+          {/* チュートリアルを、最初から見直す */}
+          <button
+            className="sidebar-help"
+            onClick={() => {
+              setSidebarOpen(false)
+              openTutorial(pathname, router.push)
+            }}
+          >
+            使い方を見る
+          </button>
           <button className="btn-ghost sidebar-logout" style={{ width: '100%' }} onClick={() => signOut({ callbackUrl: '/login' })}>
             ログアウト
           </button>
@@ -111,6 +125,8 @@ export function AppShell({
           <h1 className="topbar-title">
             {NAV.find(n => n.href === currentHref)?.label ?? 'ZooTask'}
           </h1>
+          {/* ポモドーロが動いているときだけ、残り時間を出す */}
+          <PomodoroMini variant="bar" />
         </header>
 
         <main className="page-container">

@@ -3,7 +3,7 @@
 /* ============================================================
  * 画面幅の区切り(ブレークポイント)と、スマホ対応の決まりごと
  *
- * - スマホ        : 600px 未満(いちばん狭い幅は 360px まで対応)
+ * - スマホ        : 600px 未満(いちばん狭い幅は 320px まで対応)
  * - タブレット・PCの半分: 600〜1023px
  * - PC            : 1024px 以上(タスク画面の区切りと同じ)
  * - スマホは縦向きだけに対応する。横向きのときは「縦にしてください」と出す(globals.css)
@@ -20,6 +20,9 @@ import { useSyncExternalStore } from 'react'
 export const PHONE_MAX = 599
 export const TABLET_MAX = 1023
 export const PHONE_QUERY = `(max-width: ${PHONE_MAX}px)`
+// スマホ用の並べ方(上から順に並べる)にする画面: スマホ、または縦長の画面(タブレット縦・縦に細い窓など)
+// 動物園では、このとき縦の背景を使う。CSS の @media にも同じ条件を書いている(ZooScreen.tsx)
+export const STACKED_QUERY = `(max-width: ${PHONE_MAX}px), (max-aspect-ratio: 1/1)`
 
 // メディアクエリに当てはまるか(サーバーで描くときは false)
 export function useMediaQuery(query: string): boolean {

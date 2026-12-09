@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { TASK_TAGS_INCLUDE, checkTagIds, withTagIds } from '@/lib/tagServer'
+import { MAX_OPEN_TASKS } from '@/lib/tasks'
 
 const VALID_PRIORITIES = ['HIGH', 'MEDIUM', 'LOW', 'NONE']
 
@@ -9,11 +11,13 @@ export async function GET() {
   const session = await getServerSession(authOptions)
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+  // 付いているタグは tag_ids にまとめて返す
   const tasks = await prisma.task.findMany({
     where: { userId: session.user.id },
+    include: TASK_TAGS_INCLUDE,
     orderBy: { created_at: 'desc' },
   })
-  return NextResponse.json(tasks)
+  return NextResponse.json(tasks.map(withTagIds))
 }
 
 export async function POST(req: NextRequest) {
@@ -25,7 +29,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '不正なリクエストです' }, { status: 400 })
   }
 
-  const { title, description, due_date, priority } = body
+  const { title, description, due_date, priority, tag_ids } = body
   if (!title || typeof title !== 'string') {
     return NextResponse.json({ error: 'タイトルは必須です' }, { status: 400 })
   }
@@ -55,6 +59,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '優先順位の値が正しくありません' }, { status: 400 })
   }
 
+  // タグ(省略したら付けない)。自分のタグだけ付けられる
+  let tagIds: string[] = []
+  if (tag_ids !== undefined) {
+    const checked = await checkTagIds(session.user.id, tag_ids)
+    if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 })
+    tagIds = checked.tagIds
+  }
+
+  // 未完了のタスクは MAX_OPEN_TASKS 件まで(大量に作られて、データベースがふくらむのを防ぐ)
+  const openCount = await prisma.task.count({ where: { userId: session.user.id, is_done: false } })
+  if (openCount >= MAX_OPEN_TASKS) {
+    return NextResponse.json(
+      { error: `未完了のタスクは${MAX_OPEN_TASKS}件までです。完了・削除してから追加してください` },
+      { status: 400 },
+    )
+  }
+
   const task = await prisma.task.create({
     data: {
       userId: session.user.id,
@@ -62,7 +83,9 @@ export async function POST(req: NextRequest) {
       description: trimmedDesc,
       due_date: dueDate,
       priority: priority ?? 'NONE',
+      tags: { create: tagIds.map((tagId) => ({ tagId })) },
     },
+    include: TASK_TAGS_INCLUDE,
   })
-  return NextResponse.json(task, { status: 201 })
+  return NextResponse.json(withTagIds(task), { status: 201 })
 }

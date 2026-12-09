@@ -9,6 +9,7 @@ function toBody(input: TaskInput) {
     description: input.description,
     due_date: input.dueDate || null,
     priority: input.priority,
+    tag_ids: input.tagIds,
   })
 }
 
@@ -35,16 +36,20 @@ export function useTasks(enabled: boolean) {
     }
   }, [enabled])
 
-  // 作成できたら一覧を読み直す。成功したら true
+  // 作成できたら一覧を読み直す。成功したら null、失敗したらエラーの文
   const add = useCallback(
-    async (input: TaskInput) => {
+    async (input: TaskInput): Promise<string | null> => {
       const res = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: toBody(input),
       })
-      if (res.ok) await reload()
-      return res.ok
+      if (res.ok) {
+        await reload()
+        return null
+      }
+      const data = await res.json().catch(() => null)
+      return (data && typeof data.error === 'string' && data.error) || 'タスクを追加できませんでした'
     },
     [reload],
   )

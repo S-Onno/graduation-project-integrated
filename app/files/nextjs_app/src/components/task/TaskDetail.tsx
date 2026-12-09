@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { ja } from 'date-fns/locale'
 import { Icon } from '@/components/ui/Icon'
+import { TagChips } from '@/components/task/TagChip'
+import { useTasksContext } from '@/components/task/TasksContext'
 import { MATRIX_LABEL, quadrantOf } from '@/lib/taskFilters'
 import { dueStatus, isAllDayDue, PRIORITY_LABEL } from '@/lib/tasks'
 import type { Task } from '@/lib/tasks'
@@ -39,6 +41,7 @@ export function TaskDetail({
   onDelete: (task: Task) => void
 }) {
   const [now] = useState(() => new Date())
+  const { tagById } = useTasksContext()
   const due = dueStatus(task, now)
 
   useEffect(() => {
@@ -79,6 +82,9 @@ export function TaskDetail({
             {task.due_date ? formatDue(task.due_date) : 'なし'}
             {due && <span className={`tl-detail-due${due.overdue ? ' overdue' : ''}`}>{due.text}</span>}
           </dd>
+
+          <dt>タグ</dt>
+          <dd>{task.tag_ids?.length ? <TagChips tagIds={task.tag_ids} tagById={tagById} size="md" /> : 'なし'}</dd>
 
           <dt>優先度</dt>
           <dd>
