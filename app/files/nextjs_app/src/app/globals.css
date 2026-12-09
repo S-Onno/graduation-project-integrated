@@ -885,6 +885,12 @@ body {
     display: inline-flex;
     animation: rotate-notice-turn 1.6s ease-in-out infinite;
   }
+  /* 文字を入力している間は出さない。
+     縦向きでもキーボードを出すと、表示範囲がキーボードの上だけに縮んで横長になり、
+     「横向き」と判定されて入力欄をふさいでしまうため */
+  body:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .rotate-notice {
+    display: none;
+  }
 }
 @keyframes rotate-notice-turn {
   0%,
