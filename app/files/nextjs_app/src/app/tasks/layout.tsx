@@ -14,6 +14,7 @@ import type { IkuseiHandle } from '@/components/zoo/IkuseiView'
 import { Icon } from '@/components/ui/Icon'
 import { TagManagerDialog } from '@/components/task/TagManagerDialog'
 import { TAG_COLORS } from '@/lib/tags'
+import { Tutorial } from '@/components/tutorial/Tutorial'
 
 /* ============================================================
  * タスク画面の共通部分
@@ -277,6 +278,8 @@ export default function TasksLayout({ children }: { children: ReactNode }) {
         </button>
         {gameOpen && <div className="tl-game-backdrop" onClick={() => setGameOpen(false)} />}
       </AppShell>
+      {/* チュートリアル(初めて開いたとき・「使い方を見る」を押したとき) */}
+      <Tutorial enabled={!!session} onStart={() => setGameOpen(false)} />
     </TasksProvider>
   )
 }

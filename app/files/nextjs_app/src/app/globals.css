@@ -1124,3 +1124,77 @@ body {
   .tag-row-count { display: none; }
   .tag-row-note, .tag-palette { margin-left: 0; }
 }
+
+/* ============================================================
+ * チュートリアル(components/tutorial/Tutorial.tsx)
+ * 紙芝居は木の看板風のポップアップ。画面の案内は、光らせる場所の外を暗くして吹き出しを出す
+ * ============================================================ */
+.tut-overlay {
+  position: fixed; inset: 0; z-index: 5000;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(61, 43, 26, 0.55);
+}
+.tut-slide {
+  width: 100%; max-width: 440px; padding: 24px 24px 18px;
+  background: var(--cream); border: 3px solid var(--wood); border-radius: 16px; box-shadow: 5px 5px 0 var(--wood-dark);
+  font-family: var(--font-round); color: var(--zoo-text); text-align: center;
+  animation: tut-pop 0.2s ease-out;
+}
+.tut-slide-art {
+  display: flex; align-items: flex-end; justify-content: center; gap: 14px;
+  height: 150px; margin-bottom: 14px; padding: 0 8px 10px; border-radius: 12px;
+  background: url(/assets/areas/savanna/background.png) center 70% / cover, #f0dcb5;
+  border: 2px solid var(--zoo-border); overflow: hidden;
+}
+.tut-sprite { display: flex; flex-direction: column; align-items: center; margin: 0; }
+.tut-sprite > div { background-repeat: no-repeat; image-rendering: pixelated; }
+.tut-sprite figcaption {
+  margin-top: 2px; padding: 1px 8px; border-radius: 99px;
+  background: var(--wood); color: var(--cream); font-size: 12px; font-weight: 700;
+}
+.tut-mystery { height: 110px; image-rendering: pixelated; }
+.tut-slide-title { font-size: 19px; font-weight: 700; margin-bottom: 8px; }
+.tut-slide-text { font-size: 14px; line-height: 1.8; color: var(--zoo-text-sub); min-height: 3.6em; }
+.tut-dots { display: flex; justify-content: center; gap: 8px; margin: 14px 0 16px; padding: 0; list-style: none; }
+.tut-dots li { width: 8px; height: 8px; border-radius: 50%; background: var(--zoo-border); }
+.tut-dots li.on { background: var(--c-green); transform: scale(1.25); }
+.tut-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tut-actions-right { display: flex; gap: 8px; }
+.tut-actions button { min-height: 40px; }
+.tut-skip {
+  background: none; border: none; padding: 8px 4px; cursor: pointer;
+  font-family: var(--font-round); font-size: 13px; color: var(--zoo-text-muted); text-decoration: underline;
+}
+.tut-skip:hover { color: var(--zoo-text-sub); }
+
+.tut-tour { position: fixed; inset: 0; z-index: 5000; }
+.tut-dim { position: absolute; inset: 0; background: rgba(61, 43, 26, 0.6); }
+.tut-hole {
+  position: absolute; border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 0 3px #ffd84a, 0 0 0 200vmax rgba(61, 43, 26, 0.6);
+  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+.tut-bubble {
+  position: absolute; padding: 16px 16px 12px;
+  background: var(--cream); border: 3px solid var(--wood); border-radius: 14px; box-shadow: 4px 4px 0 var(--wood-dark);
+  font-family: var(--font-round); color: var(--zoo-text);
+  animation: tut-pop 0.2s ease-out;
+}
+.tut-bubble-count { font-size: 12px; font-weight: 700; color: var(--c-green-dark); }
+.tut-bubble-title { font-size: 16px; font-weight: 700; margin: 2px 0 6px; }
+.tut-bubble-text { font-size: 14px; line-height: 1.7; color: var(--zoo-text-sub); margin-bottom: 12px; }
+@keyframes tut-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .tut-slide, .tut-bubble { animation: none; }
+  .tut-hole { transition: none; }
+}
+
+/* サイドバーの「使い方を見る」 */
+.sidebar-help {
+  display: block; width: 100%; margin-bottom: 8px; padding: 8px; border: none; background: none; cursor: pointer;
+  font-family: var(--font-round); font-size: 13px; color: var(--zoo-text-sub); text-decoration: underline;
+}
+.sidebar-help:hover { color: var(--zoo-text); }
+/* チュートリアルの説明: 1文ずつ行を分け、言葉の途中では折り返さない */
+.tut-slide-text, .tut-bubble-text { word-break: auto-phrase; }
+.tut-line { display: block; }
