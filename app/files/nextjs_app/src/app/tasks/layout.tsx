@@ -224,7 +224,11 @@ export default function TasksLayout({ children }: { children: ReactNode }) {
   if (status === 'loading') return null
 
   return (
-    <TasksProvider enabled={!!session} onCompleted={() => ikuseiRef.current?.reload()}>
+    <TasksProvider
+      enabled={!!session}
+      onCompleted={() => ikuseiRef.current?.reload(1)}
+      onCompletePreview={(delta) => ikuseiRef.current?.preview(delta)}
+    >
       <AppShell
         fullBleed
         taskNavFooter={(closeSidebar) => (
